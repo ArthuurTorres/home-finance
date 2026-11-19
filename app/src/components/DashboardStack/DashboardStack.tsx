@@ -74,19 +74,23 @@ export function DashboardStack({ order, onReorder, onBlockClick, blocks }: Dashb
             e.preventDefault()
             handleDrop(e, id)
           }}
-          className={`group/block relative transition-opacity duration-150 ${
-            dragging === id ? 'opacity-40' : 'opacity-100'
+          className={`group/block relative transition-all duration-200 ${
+            dragging === id
+              ? 'opacity-40 scale-[0.98] shadow-inner'
+              : dragging
+                ? 'opacity-80'
+                : 'opacity-100'
           } ${
             overId === id && dragging && dragging !== id
-              ? 'ring-2 ring-accent/30 rounded-xl'
-              : ''
+              ? 'rounded-xl ring-2 ring-accent bg-accent/5'
+              : 'rounded-xl ring-0'
           }`}
         >
           <button
             type="button"
             aria-label={`Arrastar bloco ${DASHBOARD_BLOCK_LABELS[id]}`}
             title="Arrastar para reordenar"
-            className="absolute -left-7 top-3 z-10 p-1.5 rounded-lg text-text-tertiary opacity-0 group-hover/block:opacity-100 focus:opacity-100 cursor-grab active:cursor-grabbing hover:bg-surface-hover hover:text-text-primary transition-all"
+            className="absolute -left-7 top-3 z-10 p-1.5 rounded-lg text-text-tertiary opacity-100 hover:opacity-100 focus:opacity-100 cursor-grab active:cursor-grabbing hover:bg-surface-hover hover:text-text-primary active:scale-110 transition-all duration-200"
           >
             <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
               <circle cx="7" cy="5" r="1.5" />
@@ -105,7 +109,7 @@ export function DashboardStack({ order, onReorder, onBlockClick, blocks }: Dashb
               if ((e.target as HTMLElement).closest(INTERACTIVE)) return
               onBlockClick(id)
             }}
-            className={`transition-all duration-200 ${onBlockClick ? 'cursor-pointer hover:scale-[1.01] hover:shadow-lg hover:border-accent/30 rounded-xl' : ''}`}
+            className={`transition-all duration-300 ${onBlockClick && dragging !== id ? 'cursor-pointer hover:scale-[1.01] hover:shadow-lg hover:border-accent/30 rounded-xl' : ''}`}
           >
             {blocks[id]}
           </div>

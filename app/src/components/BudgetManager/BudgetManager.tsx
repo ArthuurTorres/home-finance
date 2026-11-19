@@ -3,6 +3,7 @@ import { useExpenseStore } from '../../store/useExpenseStore'
 import { formatBRL, getCategorySpending } from '../../utils/finance'
 import type { CategorySpending } from '../../utils/finance'
 import { getCategoryIcon } from '../../utils/categoryIcons'
+import { BudgetTooltip } from './BudgetTooltip'
 
 interface CategoryBarProps extends CategorySpending {
   onLimitChange: (category: string, value: string) => void
@@ -70,12 +71,28 @@ function CategoryBar({ category, spent, limit, percentage, over, onLimitChange, 
         />
       </div>
 
-      {/* ── Footer: % ou aviso ── */}
+      {/* ── Footer: % com tooltip gasto vs limite ── */}
       <div className="mt-1.5 h-3">
         {over ? (
-          <span className="text-[9px] font-semibold text-danger">+{formatBRL(spent - limit)}</span>
+          <span
+            className="relative text-[9px] font-semibold text-danger cursor-help"
+            tabIndex={0}
+            role="status"
+            aria-label={`Orçamento estourado: gasto de ${formatBRL(spent)} contra limite de ${limit > 0 ? formatBRL(limit) : 'não definido'}. Excedente de ${formatBRL(spent - limit)}.`}
+          >
+            +{formatBRL(spent - limit)}
+            <BudgetTooltip>{`Gasto: ${formatBRL(spent)} · Limite: ${limit > 0 ? formatBRL(limit) : '—'} · Excedeu ${formatBRL(spent - limit)}`}</BudgetTooltip>
+          </span>
         ) : limit > 0 ? (
-          <span className="text-[9px] text-text-tertiary">{percentage.toFixed(0)}% usado</span>
+          <span
+            className="relative text-[9px] text-text-tertiary cursor-help group-hover:text-text-secondary transition-colors"
+            tabIndex={0}
+            role="status"
+            aria-label={`${percentage.toFixed(0)}% do orçamento utilizado: ${formatBRL(spent)} gastos de ${formatBRL(limit)}. Restam ${formatBRL(Math.max(0, limit - spent))}.`}
+          >
+            {percentage.toFixed(0)}% usado
+            <BudgetTooltip>{`Gasto: ${formatBRL(spent)} de ${formatBRL(limit)} · Restam ${formatBRL(Math.max(0, limit - spent))}`}</BudgetTooltip>
+          </span>
         ) : (
           <span className="text-[9px] text-text-tertiary italic">sem teto</span>
         )}

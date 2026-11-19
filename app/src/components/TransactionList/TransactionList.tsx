@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { Virtuoso } from 'react-virtuoso'
 import { useExpenseStore } from '../../store/useExpenseStore'
 import { formatBRL, CARDS, ESSENTIALITY_OPTIONS, getEssentialityMeta } from '../../utils/finance'
@@ -47,6 +47,42 @@ export function TransactionList() {
     for (const e of expenses) for (const t of e.tags ?? []) set.add(t)
     return [...set].sort()
   }, [expenses])
+
+  // ── Agrupamento por data (Hoje / Ontem / Esta semana / dia) ──
+  const grouped = useMemo(() => {
+    const out: Array<{ type: 'header'; label: string; key: string } | { type: 'item'; expense: Expense; key: string }> = []
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    const yesterday = new Date(today)
+    yesterday.setDate(yesterday.getDate() - 1)
+    const weekAgo = new Date(today)
+    weekAgo.setDate(weekAgo.getDate() - 7)
+    const thisMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`
+    const lastMonthDate = new Date(today.getFullYear(), today.getMonth() - 1, 1)
+    const lastMonth = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, '0')}`
+
+    let lastLabel = ''
+    for (const e of sorted) {
+      const d = new Date(e.date)
+      const day = new Date(d)
+      day.setHours(0, 0, 0, 0)
+      let label: string
+      if (day.getTime() === today.getTime()) label = 'Hoje'
+      else if (day.getTime() === yesterday.getTime()) label = 'Ontem'
+      else if (day.getTime() >= weekAgo.getTime()) label = 'Esta semana'
+      else if (e.date.startsWith(thisMonth)) label = 'Este mês'
+      else if (e.date.startsWith(lastMonth)) label = 'Mês passado'
+      else label = d.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
+      const capped = label.charAt(0).toUpperCase() + label.slice(1)
+
+      if (capped !== lastLabel) {
+        lastLabel = capped
+        out.push({ type: 'header', label: capped, key: `h-${capped}` })
+      }
+      out.push({ type: 'item', expense: e, key: e.id })
+    }
+    return out
+  }, [sorted])
 
   const activeFiltersCount = [
     filters.cardId !== 'all',

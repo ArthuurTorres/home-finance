@@ -98,6 +98,11 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
 
   const linkedCount = deleteTarget ? getMemberExpenseCount(deleteTarget.id) : 0
 
+  // Membro do perfil destacado: primeiro da lista é o dono da conta —
+  // mostrado em cartão dedicado no topo, separado dos demais.
+  const featured = members[0] ?? null
+  const restMembers = members.slice(1)
+
   // ── Formulário ──
   if (mode === 'edit') {
     return (
@@ -110,10 +115,10 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
         icon={<Users size={20} />}
       >
         <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Avatar preview */}
-          <div className="flex justify-center py-2">
+          {/* Avatar preview ao vivo */}
+          <div className="flex flex-col items-center py-2">
             <div
-              className="w-20 h-20 rounded-full flex items-center justify-center shadow-lg transition-colors duration-300"
+              className="w-20 h-20 rounded-full flex items-center justify-center shadow-lg transition-all duration-300"
               style={{ backgroundColor: `${color}22` }}
             >
               {avatar ? (
@@ -124,6 +129,9 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
                 </span>
               )}
             </div>
+            <p className="mt-2 text-xs font-medium text-text-secondary">
+              {name.trim() || 'Novo membro'}
+            </p>
           </div>
 
           <div>
@@ -152,14 +160,29 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
                   key={c}
                   type="button"
                   onClick={() => setColor(c)}
-                  className={`w-8 h-8 rounded-full transition-all duration-200 ${
+                  aria-pressed={color === c}
+                  className={`h-8 rounded-full px-3 inline-flex items-center gap-2 border transition-all duration-200 ${
                     color === c
-                      ? 'ring-2 ring-offset-2 ring-offset-surface ring-text-primary scale-110'
-                      : 'hover:scale-105 opacity-70 hover:opacity-100'
+                      ? 'ring-2 ring-offset-1 ring-offset-surface shadow-md scale-105'
+                      : 'border-border opacity-60 hover:opacity-100 hover:scale-105'
                   }`}
-                  style={{ backgroundColor: c }}
+                  style={{
+                    backgroundColor: `${c}22`,
+                    ...(color === c ? { borderColor: c, ['--tw-ring-color' as string]: c } : {}),
+                  }}
                   aria-label={`Selecionar cor ${c}`}
-                />
+                >
+                  <span
+                    className="w-4 h-4 rounded-full shrink-0"
+                    style={{ backgroundColor: c }}
+                    aria-hidden="true"
+                  />
+                  {color === c && (
+                    <svg className="w-3 h-3" style={{ color: c }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3} aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                  )}
+                </button>
               ))}
             </div>
           </div>
@@ -180,13 +203,13 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
                       title={AVATAR_LABELS[av]}
                       aria-label={AVATAR_LABELS[av]}
                       aria-pressed={avatar === av}
-                      className={`rounded-xl p-1 transition-all duration-200 ${
+                      className={`group/avatar relative rounded-xl p-1 transition-all duration-200 ${
                         avatar === av
                           ? 'ring-2 ring-offset-1 ring-offset-surface ring-accent bg-accent/10'
                           : 'hover:bg-surface-hover'
                       }`}
                     >
-                      <AvatarIcon type={av} className="w-9 h-9" />
+                      <AvatarIcon type={av} className="w-9 h-9 transition-transform duration-200 group-hover/avatar:scale-110" />
                     </button>
                   ))}
                 </div>
@@ -240,7 +263,51 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
           </div>
         ) : (
           <div className="space-y-2">
-            {members.map((member) => {
+            {/* Membro do perfil (dono da conta) em destaque no topo */}
+            {featured && (
+              <div
+                className="group flex items-center gap-3.5 p-4 rounded-2xl border-2 bg-surface-muted/60 transition-all duration-200 mb-4"
+                style={{ borderColor: `${featured.color}55` }}
+              >
+                <div
+                  className="w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 shadow-md ring-2 ring-offset-2 ring-offset-surface"
+                  style={{ backgroundColor: `${featured.color}22`, ['--tw-ring-color' as string]: featured.color }}
+                >
+                  {featured.avatar ? (
+                    <AvatarIcon type={featured.avatar} className="w-11 h-11" />
+                  ) : (
+                    <span className="text-base font-bold" style={{ color: featured.color }}>
+                      {featured.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-bold text-text-primary truncate">{featured.name}</p>
+                    <span
+                      className="px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider"
+                      style={{ backgroundColor: `${featured.color}1f`, color: featured.color }}
+                    >
+                      Meu perfil
+                    </span>
+                  </div>
+                  <p className="text-xs text-text-tertiary mt-0.5">
+                    {getMemberExpenseCount(featured.id)}{' '}
+                    {getMemberExpenseCount(featured.id) === 1 ? 'transação' : 'transações'} · dono da conta
+                  </p>
+                </div>
+                <button
+                  onClick={() => startEdit(featured)}
+                  className="p-2 rounded-lg text-text-tertiary hover:text-accent hover:bg-accent/10 transition-all opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+                  aria-label={`Editar ${featured.name}`}
+                  title="Editar"
+                >
+                  <Pencil size={14} />
+                </button>
+              </div>
+            )}
+
+            {restMembers.map((member) => {
               const count = getMemberExpenseCount(member.id)
               return (
                 <div

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useId, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useId, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
 interface ManagerShellProps {
@@ -32,6 +32,14 @@ export function ManagerShell({
   const titleId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
+  const [closing, setClosing] = useState(false)
+
+  // Fecha com animação de saída suave antes de desmontar
+  const closeWithAnimation = () => {
+    if (closing) return
+    setClosing(true)
+    setTimeout(onClose, 180)
+  }
 
   // Focus trap + restore focus on close
   useEffect(() => {
@@ -49,7 +57,7 @@ export function ManagerShell({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
-        onClose()
+        closeWithAnimation()
         return
       }
 
@@ -77,22 +85,23 @@ export function ManagerShell({
       }
     }
 
-    window.addEventListener('keydown', handleKeyDown)
+      window.addEventListener('keydown', handleKeyDown)
 
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-      // Restore focus to the element that triggered the modal
-      previousFocusRef.current?.focus()
-    }
-  }, [isOpen, onClose])
+      return () => {
+        window.removeEventListener('keydown', handleKeyDown)
+        // Restore focus to the element that triggered the modal
+        previousFocusRef.current?.focus()
+      }
+    }, [isOpen, onClose])
 
   if (!isOpen) return null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm animate-fade-in"
-        onClick={onClose}
+        className="absolute inset-0 bg-black/60 backdrop-blur-md animate-fade-in transition-opacity duration-200 data-[closing=true]:opacity-0"
+        data-closing={closing}
+        onClick={closeWithAnimation}
         aria-hidden="true"
       />
 
@@ -101,7 +110,9 @@ export function ManagerShell({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`relative w-full ${maxWidth} max-h-[88vh] flex flex-col rounded-2xl bg-surface border border-border shadow-2xl animate-scale-in overflow-hidden`}
+        className={`relative w-full ${maxWidth} max-h-[88vh] flex flex-col rounded-2xl bg-surface border border-border shadow-2xl animate-scale-in overflow-hidden transition-all duration-200 ease-out ${
+          closing ? 'opacity-0 scale-95' : ''
+        }`}
       >
         <div className="relative px-6 pt-6 pb-5 border-b border-border">
           <div className="flex items-start gap-4">

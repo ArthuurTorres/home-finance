@@ -10,6 +10,7 @@ export interface CategorySlice {
   removeCategory: (name: string, redirectTo?: string) => void
   renameCategory: (oldName: string, newName: string) => void
   setCategoryIcon: (category: string, iconKey: string) => void
+  reorderCategories: (fromIndex: number, toIndex: number) => void
 }
 
 export const createCategorySlice: StateCreator<ExpenseState, [], [], CategorySlice> = (set, get) => ({
@@ -75,5 +76,16 @@ export const createCategorySlice: StateCreator<ExpenseState, [], [], CategorySli
 
   setCategoryIcon: (category, iconKey) => {
     set((s) => ({ categoryIcons: { ...s.categoryIcons, [category]: iconKey } }))
+  },
+
+  reorderCategories: (fromIndex, toIndex) => {
+    set((s) => {
+      if (fromIndex === toIndex) return {}
+      if (fromIndex < 0 || toIndex < 0 || fromIndex >= s.categories.length || toIndex >= s.categories.length) return {}
+      const next = [...s.categories]
+      const [moved] = next.splice(fromIndex, 1)
+      next.splice(toIndex, 0, moved)
+      return { categories: next }
+    })
   },
 })

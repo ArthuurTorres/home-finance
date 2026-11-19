@@ -77,6 +77,8 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
 
   const [form, setForm] = useState<FormState>({ ...INITIAL_FORM, scope: activeScope })
   const [tagInput, setTagInput] = useState('')
+  const [touched, setTouched] = useState({ description: false, amount: false, bank: false, category: false, date: false })
+  const [saving, setSaving] = useState(false)
   const amountRef = useRef<HTMLInputElement>(null)
 
   // Preenche formulário quando editingId muda na store
@@ -87,7 +89,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
         setForm({
           description: expense.description,
           date: expense.date,
-          amount: formatBRL(expense.amount).replace('R$\u00a0', ''),
+          amount: formatBRL(expense.amount).replace(/[^\d,]/g, ''),
           dueDay: expense.dueDay,
           installments: expense.installments,
           category: expense.category,
@@ -145,18 +147,29 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
       // Apenas ponto ou só dígitos
       normalized = cleaned
     }
+    if (!normalized || normalized === '.') {
+      setForm({ ...form, amount: '' })
+      return
+    }
     const num = parseFloat(normalized)
     if (isNaN(num) || num < 0) return
     // Limite de R$ 9.999.999,99
     if (num > 9999999.99) return
-    setForm({ ...form, amount: normalized })
-  }
 
+    // Máscara BRL em tempo real: agrupa milhares com ponto, mantém os decimais
+    // exatamente como digitados. Ex: "1500" → "1.500"; "1500,5" → "1.500,5"
+    const [intPart, decPart] = normalized.split('.')
+    const intFmt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+    setForm({ ...form, amount: decPart !== undefined ? `${intFmt},${decPart}` : intFmt })
+  }
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const amountCents = parseBRL(form.amount)
+    const amountCents = parseBRL(form.amount.replace(/\./g, ''))
     if (!form.description.trim() || amountCents <= 0) return
     if (bankNeeded && !form.bankId) return
+    if (saving) return
+
+    setSaving(true)
 
     // Receita não tem cartão: sempre Dinheiro/PIX/Débito.
     // Despesa: usa o selecionado, ou o filtro ativo, ou o primeiro cartão disponível.
@@ -199,6 +212,8 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
       scope: activeScope,
       cardId: (filters.cardId !== 'all' ? filters.cardId : form.cardId) || (cards[0]?.id ?? ''),
     })
+    setTouched({ description: false, amount: false, bank: false, category: false, date: false })
+    setSaving(false)
     onSuccess?.()
     if (!editingId) amountRef.current?.focus()
   }
@@ -210,6 +225,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
       scope: activeScope,
       cardId: (filters.cardId !== 'all' ? filters.cardId : form.cardId) || (cards[0]?.id ?? ''),
     })
+    setTouched({ description: false, amount: false, bank: false, category: false, date: false })
     amountRef.current?.focus()
   }
 
@@ -245,7 +261,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
   }
 
   const isIncome = form.type === 'income'
-  const amountCents = parseBRL(form.amount)
+  const amountCents = parseBRL(form.amount.replace(/\./g, '').replace(',', '.'))
   const isFixedExpense = !isIncome && form.isRecurring
   const isCashPayment = form.cardId === 'cash'
   // Receita sempre pede a conta de entrada. Despesa só pede quando o pagamento sai da conta
@@ -257,9 +273,32 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
   const isCreditCard = form.cardId !== 'cash'
   const showDueDay = !isIncome && (form.installments > 1 || form.isRecurring)
 
-  const inputClass =
-    'w-full px-4 py-2.5 rounded-xl border border-border bg-surface text-text-primary placeholder-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent/60 focus:border-accent transition-all text-sm'
+  // Validação visual em tempo real: só acusa depois do primeiro toque no campo
+  const descriptionInvalid = touched.description && form.description.trim().length === 0
+  const amountInvalid = touched.amount && amountCents <= 0
+  const bankInvalid = touched.bank && bankNeeded && form.bankId.length === 0
+
+  const inputClass = (invalid?: boolean) =>
+    `w-full px-4 py-2.5 rounded-xl border bg-surface text-text-primary placeholder-text-tertiary focus:outline-none focus:ring-2 focus:border-accent transition-all text-sm ${
+      invalid
+        ? 'border-danger/60 focus:ring-danger/40 focus:border-danger'
+        : 'border-border focus:ring-accent/60'
+    }`
   const labelClass = 'block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5'
+  const sectionHeaderClass = 'flex items-center gap-2.5 pt-2'
+  const sectionTitleClass = 'text-[11px] font-bold uppercase tracking-[0.12em] text-text-tertiary'
+  const SectionHeader = ({ title, step }: { title: string; step: number }) => (
+    <div className={sectionHeaderClass}>
+      <span
+        className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-accent bg-accent/10 border border-accent/30"
+        aria-hidden="true"
+      >
+        {step}
+      </span>
+      <span className={sectionTitleClass}>{title}</span>
+      <span className="flex-1 h-px bg-border" aria-hidden="true" />
+    </div>
+  )
   const chipClass = (active: boolean) =>
     `px-3 py-1.5 rounded-lg border text-xs font-medium transition-all ${
       active
@@ -272,7 +311,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
       <label className={labelClass}>
         {isIncome ? 'Onde o valor entrou?' : 'De qual conta saiu?'}
         <span className="ml-1.5 text-danger" aria-hidden="true">*</span>
-        {!form.bankId && (
+        {bankInvalid && (
           <span className="ml-2 text-[10px] font-medium normal-case tracking-normal text-danger">
             escolha o banco
           </span>
@@ -370,6 +409,9 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
         </div>
       )}
 
+      {/* ── Seção 1: Identificação (Descrição → Detalhes) ── */}
+      <SectionHeader title="O que foi" step={1} />
+
       {/* Valor em destaque */}
       <div className="pt-1 pb-2 text-center">
         <label htmlFor="transaction-amount" className="block text-[11px] font-semibold uppercase tracking-wider text-text-tertiary mb-2">
@@ -384,12 +426,14 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
             inputMode="decimal"
             value={form.amount}
             onChange={handleAmountChange}
+            onBlur={() => setTouched({ ...touched, amount: true })}
             placeholder="0,00"
             autoComplete="off"
             required
             className={`w-full max-w-[220px] bg-transparent border-none px-1 py-0 text-center font-display text-4xl font-bold tracking-tight placeholder:text-text-tertiary/30 focus:outline-none focus:ring-0 ${
               isIncome ? 'text-success' : 'text-text-primary'
-            }`}
+            } ${amountInvalid ? 'text-danger' : ''}`}
+            aria-invalid={amountInvalid}
           />
         </div>
         <div className={`mx-auto mt-3 h-0.5 w-16 rounded-full transition-colors ${isIncome ? 'bg-success/40' : 'bg-accent/40'}`} />
@@ -402,12 +446,23 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
           id="transaction-description"
           type="text"
           value={form.description}
-          onChange={(e) => setForm({ ...form, description: e.target.value })}
+          onChange={(e) => {
+            setForm({ ...form, description: e.target.value })
+            if (!touched.description) setTouched({ ...touched, description: true })
+          }}
+          onBlur={() => setTouched({ ...touched, description: true })}
           placeholder={isIncome ? 'Ex: Salário, freelas, aluguel recebido' : 'Ex: Compras do mês, conta de luz'}
-          className={inputClass}
+          className={inputClass(descriptionInvalid)}
           required
+          aria-invalid={descriptionInvalid}
         />
+        {descriptionInvalid && (
+          <p className="mt-1 text-[10px] text-danger">descrição é obrigatória</p>
+        )}
       </div>
+
+      {/* ── Seção 2: Origem (Como/quando) ── */}
+      <SectionHeader title="Como e quando" step={2} />
 
       {/* Data + Categoria */}
       <div className="space-y-4">
@@ -418,7 +473,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
             type="date"
             value={form.date}
             onChange={(e) => setForm({ ...form, date: e.target.value })}
-            className={inputClass}
+            className={inputClass()}
             required
           />
         </div>
@@ -444,6 +499,9 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
           </div>
         </div>
       </div>
+
+      {/* ── Seção 3: Origem do dinheiro ── */}
+      <SectionHeader title="Origem" step={3} />
 
       {/* Membro Responsável */}
       {members.length > 0 && (
@@ -574,7 +632,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
                 id="expense-due-day"
                 value={form.dueDay}
                 onChange={(e) => setForm({ ...form, dueDay: Number(e.target.value) })}
-                className={inputClass}
+                className={inputClass()}
               >
                 {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
                   <option key={d} value={d}>
@@ -731,32 +789,42 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
         </div>
       </div>
 
-      {/* Botões */}
-      <div className="flex gap-3 pt-1">
-        <button
-          type="submit"
-          disabled={!canSubmit}
-          className={`flex-1 py-3.5 px-6 rounded-xl text-white font-semibold active:scale-[0.98] transition-all shadow-lg text-sm disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 ${
-            isIncome
-              ? 'bg-success hover:bg-success/90 shadow-success/25'
-              : 'bg-accent hover:bg-accent/90 shadow-accent/25'
-          }`}
-        >
-          {editingId
-            ? 'Salvar Alterações'
-            : isIncome
-              ? 'Adicionar Receita'
-              : 'Adicionar Despesa'}
-        </button>
-        {editingId && (
+      {/* Botões — fixo no rodapé do formulário */}
+      <div className="sticky bottom-0 -mx-6 px-6 pt-3 pb-1 bg-surface/90 backdrop-blur-sm border-t border-border">
+        <div className="flex gap-3">
           <button
-            type="button"
-            onClick={cancelEdit}
-            className="px-5 py-3.5 rounded-xl border border-border text-text-secondary hover:bg-surface-hover transition-all text-sm font-medium"
+            type="submit"
+            disabled={!canSubmit || saving}
+            className={`flex-1 py-3.5 px-6 rounded-xl text-white font-semibold active:scale-[0.98] transition-all shadow-lg text-sm disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 flex items-center justify-center gap-2 ${
+              isIncome
+                ? 'bg-success hover:bg-success/90 shadow-success/25'
+                : 'bg-accent hover:bg-accent/90 shadow-accent/25'
+            }`}
           >
-            Cancelar
+            {saving && (
+              <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+              </svg>
+            )}
+            {saving
+              ? 'Salvando…'
+              : editingId
+                ? 'Salvar Alterações'
+                : isIncome
+                  ? 'Adicionar Receita'
+                  : 'Adicionar Despesa'}
           </button>
-        )}
+          {editingId && (
+            <button
+              type="button"
+              onClick={cancelEdit}
+              className="px-5 py-3.5 rounded-xl border border-border text-text-secondary hover:bg-surface-hover transition-all text-sm font-medium"
+            >
+              Cancelar
+            </button>
+          )}
+        </div>
       </div>
     </form>
   )

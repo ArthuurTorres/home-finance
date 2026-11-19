@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Tags, Plus, Pencil, Trash2, Check, RotateCcw } from 'lucide-react'
+import { Tags, Plus, Pencil, Trash2, Check, RotateCcw, GripVertical } from 'lucide-react'
 import { useExpenseStore } from '../../store/useExpenseStore'
 import { createPortal } from 'react-dom'
 import {
@@ -22,9 +22,21 @@ type PickerTarget = { kind: 'new' } | { kind: 'cat'; cat: string }
 
 export function CategoryManager({ isOpen, onClose }: CategoryManagerProps) {
   const {
-    categories, addCategory, removeCategory, renameCategory,
+    categories, addCategory, removeCategory, renameCategory, reorderCategories,
     categoryIcons, setCategoryIcon, addToast, expenses,
   } = useExpenseStore()
+
+  // ── Drag-to-reorder das categorias ──────────────────────────────────────────
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const [overIndex, setOverIndex] = useState<number | null>(null)
+
+  const handleDrop = (targetIndex: number) => {
+    if (dragIndex !== null && dragIndex !== targetIndex) {
+      reorderCategories(dragIndex, targetIndex)
+    }
+    setDragIndex(null)
+    setOverIndex(null)
+  }
 
   const [mode, setMode] = useState<Mode>('list')
   const [editingCat, setEditingCat] = useState<string | null>(null)
@@ -299,16 +311,42 @@ export function CategoryManager({ isOpen, onClose }: CategoryManagerProps) {
           </div>
         ) : (
           <div className="space-y-2">
-            {categories.map((cat) => {
+            {categories.map((cat, index) => {
               const isEditing = editingCat === cat
               const iconKey = categoryIcons[cat] ?? ''
               const IconComp = getCategoryIcon(cat, categoryIcons)
+              const isDragging = dragIndex === index
+              const isOver = overIndex === index && dragIndex !== null && dragIndex !== index
 
               return (
                 <div
                   key={cat}
-                  className="group flex items-center gap-3.5 p-3 rounded-xl border border-border hover:bg-surface-muted transition-all duration-200"
+                  draggable={!isEditing}
+                  onDragStart={() => setDragIndex(index)}
+                  onDragEnd={() => { setDragIndex(null); setOverIndex(null) }}
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    if (overIndex !== index) setOverIndex(index)
+                  }}
+                  onDragLeave={() => setOverIndex((cur) => (cur === index ? null : cur))}
+                  onDrop={(e) => { e.preventDefault(); handleDrop(index) }}
+                  className={`group flex items-center gap-3.5 p-3 rounded-xl border transition-all duration-200 ${
+                    isDragging
+                      ? 'opacity-40 scale-[0.98] border-accent/40 bg-accent/5'
+                      : isOver
+                        ? 'border-accent bg-accent/5 ring-2 ring-accent/30'
+                        : 'border-border hover:bg-surface-muted'
+                  }`}
                 >
+                  {/* Alça de arrastar */}
+                  <span
+                    className="flex-shrink-0 cursor-grab active:cursor-grabbing text-text-tertiary opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200"
+                    title="Arrastar para reordenar"
+                    aria-hidden="true"
+                  >
+                    <GripVertical size={14} />
+                  </span>
+
                   {/* Ícone clicável */}
                   <button
                     type="button"

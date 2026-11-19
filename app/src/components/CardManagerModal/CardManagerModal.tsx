@@ -91,29 +91,9 @@ export function CardManagerModal({ isOpen, onClose }: CardManagerModalProps) {
         accent={color}
         icon={<CreditCard size={20} />}
       >
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="flex justify-center">
-            <div
-              className="relative w-52 h-32 rounded-2xl shadow-xl flex flex-col justify-between p-4 transition-colors duration-300"
-              style={{
-                background: `linear-gradient(135deg, ${color}, ${color}cc)`,
-              }}
-            >
-              <div className="flex items-start justify-between">
-                <div className="w-8 h-6 rounded-[3px] bg-white/40" aria-hidden="true" />
-                <CreditCard size={18} className="text-white/60" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="text-[9px] uppercase tracking-[0.15em] text-white/50 mb-0.5">
-                  Crédito
-                </p>
-                <span className="text-white text-sm font-semibold truncate block">
-                  {name.trim() || 'Nome do Cartão'}
-                </span>
-              </div>
-            </div>
-          </div>
-
+        <form onSubmit={handleSubmit} className="space-y-5 md:grid md:grid-cols-[1fr_auto] md:gap-6 md:space-y-0">
+          {/* Coluna esquerda: formulário */}
+          <div className="space-y-5">
           <div>
             <label
               htmlFor="card-name"
@@ -143,14 +123,26 @@ export function CardManagerModal({ isOpen, onClose }: CardManagerModalProps) {
                   key={c}
                   type="button"
                   onClick={() => setColor(c)}
-                  className={`w-8 h-8 rounded-full transition-all duration-200 ${
+                  aria-pressed={color === c}
+                  className={`h-8 rounded-full px-3 inline-flex items-center gap-2 border-2 transition-all duration-200 ${
                     color === c
-                      ? 'ring-2 ring-offset-2 ring-offset-surface ring-text-primary scale-110'
-                      : 'hover:scale-105 opacity-70 hover:opacity-100'
+                      ? 'border-text-primary scale-105 shadow-sm'
+                      : 'border-transparent opacity-60 hover:opacity-100 hover:scale-105'
                   }`}
-                  style={{ backgroundColor: c }}
+                  style={{ backgroundColor: `${c}22` }}
                   aria-label={`Selecionar cor ${c}`}
-                />
+                >
+                  <span
+                    className="w-4 h-4 rounded-full shrink-0"
+                    style={{ backgroundColor: c }}
+                    aria-hidden="true"
+                  />
+                  {color === c && (
+                    <svg className="w-3 h-3" style={{ color: c }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3} aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                  )}
+                </button>
               ))}
             </div>
           </div>
@@ -169,6 +161,34 @@ export function CardManagerModal({ isOpen, onClose }: CardManagerModalProps) {
             >
               {mode === 'add' ? 'Criar cartão' : 'Salvar'}
             </button>
+          </div>
+          </div>
+
+          {/* Coluna direita: preview ao vivo */}
+          <div className="flex flex-col items-center md:w-56 md:pt-2">
+            <div
+              className="relative w-52 h-32 rounded-2xl shadow-xl flex flex-col justify-between p-4 transition-all duration-300"
+              style={{
+                background: `linear-gradient(135deg, ${color}, ${color}66)`,
+                border: `1px solid ${color}66`,
+              }}
+            >
+              <div className="flex items-start justify-between">
+                <div className="w-8 h-6 rounded-[3px] bg-white/40" aria-hidden="true" />
+                <CreditCard size={18} className="text-white/60" aria-hidden="true" />
+              </div>
+              <div>
+                <p className="text-[9px] uppercase tracking-[0.15em] text-white/50 mb-0.5">
+                  Crédito
+                </p>
+                <span className="text-white text-sm font-semibold truncate block">
+                  {name.trim() || 'Nome do Cartão'}
+                </span>
+              </div>
+            </div>
+            <p className="mt-3 text-center text-xs text-text-tertiary">
+              Pré-visualização — o cartão aparece assim na hora de lançar uma despesa
+            </p>
           </div>
         </form>
       </ManagerShell>
@@ -212,9 +232,11 @@ export function CardManagerModal({ isOpen, onClose }: CardManagerModalProps) {
                   className="group flex items-center gap-3.5 p-3 rounded-xl border border-border hover:bg-surface-muted transition-all duration-200"
                 >
                   <div
-                    className="w-14 h-9 rounded-lg shadow-sm flex-shrink-0 flex items-center px-2"
+                    className="w-14 h-9 rounded-lg shadow-sm flex-shrink-0 flex items-center px-2 transition-all duration-300"
                     style={{
-                      background: `linear-gradient(135deg, ${card.color}, ${card.color}cc)`,
+                      background: `linear-gradient(135deg, ${card.color}, ${card.color}/0.1)`,
+                      border: `1px solid ${card.color}/40`,
+                      backdropFilter: 'blur(10px)',
                     }}
                     aria-hidden="true"
                   >
