@@ -22,6 +22,22 @@ export function CardDashboard({ card, onBack }: CardDashboardProps) {
   const budgets = useExpenseStore((s) => s.budgets)
   const categories = useExpenseStore((s) => s.categories)
 
+  // Guard: se card for undefined/null (race condition ou dado corrompido),
+  // renderiza estado vazio em vez de crashar com tela branca
+  if (!card || !card.id) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-center">
+        <p className="text-sm text-text-tertiary">Cartão não encontrado.</p>
+        <button
+          onClick={onBack}
+          className="mt-4 px-4 py-2 rounded-lg bg-accent text-white text-sm font-medium hover:bg-accent/90 transition-colors"
+        >
+          Voltar
+        </button>
+      </div>
+    )
+  }
+
   // Filtra despesas apenas deste cartão
   const cardExpenses = useMemo(() => {
     return expenses.filter((e) => e.cardId === card.id)

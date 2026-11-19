@@ -4,6 +4,7 @@
  * ícone da categoria e total previsto no mês.
  */
 import { useMemo } from 'react'
+import { CalendarDays } from 'lucide-react'
 import { useExpenseStore } from '../../store/useExpenseStore'
 import { getCategoryIcon } from '../../utils/categoryIcons'
 import { formatBRL } from '../../utils/finance'
@@ -68,10 +69,10 @@ export function FixedPaymentCalendar() {
   if (withPayment.length === 0) {
     return (
       <div className="rounded-xl border border-border/60 bg-surface-muted/40 p-3">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-text-tertiary">
+        <p className="text-xs font-semibold uppercase tracking-wider text-text-tertiary">
           Pagamentos fixos
         </p>
-        <p className="mt-1.5 text-[11px] leading-relaxed text-text-tertiary">
+        <p className="mt-1.5 text-[13px] leading-relaxed text-text-tertiary">
           Nenhuma despesa fixa cadastrada ainda.
         </p>
       </div>
@@ -81,25 +82,30 @@ export function FixedPaymentCalendar() {
   return (
     <div className="rounded-xl border border-border/60 bg-surface-muted/40 p-3">
       <div className="mb-3 flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-text-tertiary">
-            Pagamentos fixos
-          </p>
-          <p className="mt-0.5 truncate text-[11px] font-bold capitalize text-text-primary">
-            {MONTHS[month]}/{year}
-          </p>
+        <div className="flex items-center gap-2">
+          <span className="w-6 h-6 rounded-md bg-accent/15 flex items-center justify-center">
+            <CalendarDays size={14} className="text-accent" strokeWidth={2.25} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
+              Pagamentos fixos
+            </p>
+            <p className="truncate text-[13px] font-bold capitalize text-text-primary">
+              {MONTHS[month]}/{year}
+            </p>
+          </div>
         </div>
         <div className="flex-shrink-0 text-right">
-          <p className="text-[9px] uppercase tracking-wider text-text-tertiary">Previsto</p>
-          <p className="text-[13px] font-bold leading-tight text-accent">{formatBRL(totalExpected)}</p>
+          <p className="text-[11px] uppercase tracking-wider text-text-tertiary">Previsto</p>
+          <p className="text-base font-bold leading-tight text-accent">{formatBRL(totalExpected)}</p>
         </div>
       </div>
 
-      <div className="mb-1.5 grid grid-cols-7 gap-1">
+      <div className="mb-2 grid grid-cols-7 gap-1">
         {WEEKDAYS.map((d, i) => (
           <div
             key={i}
-            className="text-center text-[9px] font-semibold uppercase text-text-tertiary"
+            className="text-center text-[10px] font-semibold uppercase text-text-tertiary"
           >
             {d}
           </div>
@@ -152,14 +158,14 @@ export function FixedPaymentCalendar() {
                     return (
                       <span
                         key={p.expenseId}
-                        className="flex h-4 w-4 items-center justify-center rounded-[4px] bg-accent/15 text-accent"
+                        className="flex h-5 w-5 items-center justify-center rounded-[5px] bg-accent/15 text-accent"
                       >
-                        <Icon className="h-2.5 w-2.5" aria-hidden="true" />
+                        <Icon className="h-3 w-3" aria-hidden="true" />
                       </span>
                     )
                   })}
                   {day.payments.length > MAX_DOTS && (
-                    <span className="text-[9px] font-semibold leading-none text-text-tertiary">
+                    <span className="text-[10px] font-semibold leading-none text-text-tertiary">
                       +{day.payments.length - MAX_DOTS}
                     </span>
                   )}
@@ -171,20 +177,20 @@ export function FixedPaymentCalendar() {
       </div>
 
       {nextPayment && (
-        <div className="mt-3 flex items-center gap-2 rounded-lg border border-border/60 bg-surface px-2 py-1.5">
+        <div className="mt-3 flex items-center gap-2 rounded-lg border border-border/60 bg-surface px-2.5 py-2">
           {(() => {
             const Icon = getCategoryIcon(nextPayment.payments[0]!.category, categoryIcons)
             return (
-              <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent">
-                <Icon className="h-3 w-3" aria-hidden="true" />
+              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-accent/15 text-accent">
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
             )
           })()}
           <div className="min-w-0 flex-1 leading-tight">
-            <p className="truncate text-[10px] font-semibold text-text-primary">
+            <p className="truncate text-[13px] font-semibold text-text-primary">
               {nextPayment.payments[0]!.description}
             </p>
-            <p className="text-[9px] text-text-tertiary">
+            <p className="text-[11px] text-text-tertiary">
               Dia {nextPayment.dueDay} · {formatBRL(nextPayment.total)}
             </p>
           </div>

@@ -1,0 +1,146 @@
+{
+  "mcpServers": {
+    "overclock": {
+      "url": "http://127.0.0.1:51737/mcp/gemini?toolProfile=full&providerId=gemini-cli&workspacePath=C%3A%5CUsers%5CArthur%5CDocuments%5CProjetos+Vynex%5Chome-finance&callerPaneId=pane-1281&missionType=squad&squadId=WT2CK1x7",
+      "type": "http",
+      "headers": {
+        "Authorization": "Bearer ${OVERCLOCK_MCP_BEARER_TOKEN}"
+      },
+      "trust": true
+    }
+  },
+  "security": {
+    "auth": {
+      "selectedType": "oauth-personal"
+    }
+  },
+  "contextFileName": [
+    "GEMINI.md",
+    ".gemini\\overclock-context.md"
+  ],
+  "ui": {
+    "hideContextSummary": true
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "name": "overclock-soft-status",
+            "type": "command",
+            "command": "cmd.exe /d /c C:\\Users\\Arthur\\.overclock-app\\soft-status.cmd",
+            "timeout": 5000,
+            "env": {
+              "OVERCLOCK_MCP_BEARER_TOKEN": "${OVERCLOCK_MCP_BEARER_TOKEN}",
+              "OVERCLOCK_PANE_ID": "pane-1281",
+              "OVERCLOCK_MCP_URL": "http://127.0.0.1:51737/mcp/gemini?toolProfile=full&providerId=gemini-cli&workspacePath=C%3A%5CUsers%5CArthur%5CDocuments%5CProjetos+Vynex%5Chome-finance&callerPaneId=pane-1281&missionType=squad&squadId=WT2CK1x7"
+            }
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "name": "overclock-soft-status",
+            "type": "command",
+            "command": "cmd.exe /d /c C:\\Users\\Arthur\\.overclock-app\\soft-status.cmd",
+            "timeout": 5000,
+            "env": {
+              "OVERCLOCK_MCP_BEARER_TOKEN": "${OVERCLOCK_MCP_BEARER_TOKEN}",
+              "OVERCLOCK_PANE_ID": "pane-1281",
+              "OVERCLOCK_MCP_URL": "http://127.0.0.1:51737/mcp/gemini?toolProfile=full&providerId=gemini-cli&workspacePath=C%3A%5CUsers%5CArthur%5CDocuments%5CProjetos+Vynex%5Chome-finance&callerPaneId=pane-1281&missionType=squad&squadId=WT2CK1x7"
+            }
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "hooks": [
+          {
+            "name": "overclock-soft-status",
+            "type": "command",
+            "command": "cmd.exe /d /c C:\\Users\\Arthur\\.overclock-app\\soft-status.cmd",
+            "timeout": 5000,
+            "env": {
+              "OVERCLOCK_MCP_BEARER_TOKEN": "${OVERCLOCK_MCP_BEARER_TOKEN}",
+              "OVERCLOCK_PANE_ID": "pane-1281",
+              "OVERCLOCK_MCP_URL": "http://127.0.0.1:51737/mcp/gemini?toolProfile=full&providerId=gemini-cli&workspacePath=C%3A%5CUsers%5CArthur%5CDocuments%5CProjetos+Vynex%5Chome-finance&callerPaneId=pane-1281&missionType=squad&squadId=WT2CK1x7"
+            }
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "hooks": [
+          {
+            "name": "overclock-soft-status",
+            "type": "command",
+            "command": "cmd.exe /d /c C:\\Users\\Arthur\\.overclock-app\\soft-status.cmd",
+            "timeout": 5000,
+            "env": {
+              "OVERCLOCK_MCP_BEARER_TOKEN": "${OVERCLOCK_MCP_BEARER_TOKEN}",
+              "OVERCLOCK_PANE_ID": "pane-1281",
+              "OVERCLOCK_MCP_URL": "http://127.0.0.1:51737/mcp/gemini?toolProfile=full&providerId=gemini-cli&workspacePath=C%3A%5CUsers%5CArthur%5CDocuments%5CProjetos+Vynex%5Chome-finance&callerPaneId=pane-1281&missionType=squad&squadId=WT2CK1x7"
+            }
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "name": "overclock-soft-status",
+            "type": "command",
+            "command": "cmd.exe /d /c C:\\Users\\Arthur\\.overclock-app\\soft-status.cmd",
+            "timeout": 5000,
+            "env": {
+              "OVERCLOCK_MCP_BEARER_TOKEN": "${OVERCLOCK_MCP_BEARER_TOKEN}",
+              "OVERCLOCK_PANE_ID": "pane-1281",
+              "OVERCLOCK_MCP_URL": "http://127.0.0.1:51737/mcp/gemini?toolProfile=full&providerId=gemini-cli&workspacePath=C%3A%5CUsers%5CArthur%5CDocuments%5CProjetos+Vynex%5Chome-finance&callerPaneId=pane-1281&missionType=squad&squadId=WT2CK1x7"
+            }
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "name": "overclock-handoff-deliver",
+            "type": "command",
+            "command": "cmd.exe /d /c C:\\Users\\Arthur\\.overclock-app\\handoff-deliver.cmd",
+            "timeout": 5000,
+            "env": {
+              "OVERCLOCK_MCP_BEARER_TOKEN": "${OVERCLOCK_MCP_BEARER_TOKEN}",
+              "OVERCLOCK_PANE_ID": "pane-1281",
+              "OVERCLOCK_MCP_URL": "http://127.0.0.1:51737/mcp/gemini?toolProfile=full&providerId=gemini-cli&workspacePath=C%3A%5CUsers%5CArthur%5CDocuments%5CProjetos+Vynex%5Chome-finance&callerPaneId=pane-1281&missionType=squad&squadId=WT2CK1x7"
+            }
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "name": "overclock-soft-status",
+            "type": "command",
+            "command": "cmd.exe /d /c C:\\Users\\Arthur\\.overclock-app\\soft-status.cmd",
+            "timeout": 5000,
+            "env": {
+              "OVERCLOCK_MCP_BEARER_TOKEN": "${OVERCLOCK_MCP_BEARER_TOKEN}",
+              "OVERCLOCK_PANE_ID": "pane-1281",
+              "OVERCLOCK_MCP_URL": "http://127.0.0.1:51737/mcp/gemini?toolProfile=full&providerId=gemini-cli&workspacePath=C%3A%5CUsers%5CArthur%5CDocuments%5CProjetos+Vynex%5Chome-finance&callerPaneId=pane-1281&missionType=squad&squadId=WT2CK1x7"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "hooksConfig": {
+    "enabled": true
+  }
+}

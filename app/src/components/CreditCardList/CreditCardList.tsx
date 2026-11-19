@@ -19,20 +19,23 @@ export function CreditCardList({ cards, activeCardId, onSelect, onShowAll }: Cre
   const total = cards.reduce((sum, c) => sum + c.totalSpent, 0)
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-2">
+    <div className="relative overflow-hidden rounded-2xl border border-border/60 bg-surface shadow-[0_1px_2px_rgba(16,24,40,0.04),0_16px_32px_-24px_rgba(16,24,40,0.20)]">
+      <div className="flex items-center justify-between gap-2 px-3.5 pt-3 pb-2">
         <div className="flex items-center gap-2">
-          <span className="w-5 h-5 rounded-md bg-accent/15 flex items-center justify-center">
-            <CreditCardIcon size={12} className="text-accent" strokeWidth={2.25} />
+          <span className="flex h-5 w-5 items-center justify-center rounded-md bg-accent/10">
+            <CreditCardIcon size={12} className="text-accent" strokeWidth={2.5} />
           </span>
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-text-secondary">
+          <span className="text-[13px] font-medium tracking-tight text-text-primary">
             Cartões de crédito
           </span>
         </div>
         <button
+          type="button"
           onClick={onShowAll}
-          className={`text-[9px] transition-colors ${
-            activeCardId === null ? 'text-accent font-medium' : 'text-text-tertiary hover:text-text-secondary'
+          className={`-mr-1 rounded-md px-1.5 py-0.5 text-[11px] transition-colors ${
+            activeCardId === null
+              ? 'font-medium text-accent'
+              : 'text-text-tertiary hover:text-text-secondary'
           }`}
         >
           Ver todos
@@ -40,59 +43,89 @@ export function CreditCardList({ cards, activeCardId, onSelect, onShowAll }: Cre
       </div>
 
       {cards.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-5 text-center">
-          <CreditCardIcon size={18} className="text-text-tertiary/40 mb-1.5" strokeWidth={1.5} />
-          <p className="text-[10px] text-text-tertiary">Nenhum cartão cadastrado.</p>
+        <div className="flex flex-col items-center justify-center px-3.5 pt-3 pb-6 text-center">
+          <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-surface-muted">
+            <CreditCardIcon size={16} className="text-text-tertiary/50" strokeWidth={1.5} />
+          </span>
+          <p className="text-[12px] text-text-tertiary">Nenhum cartão cadastrado.</p>
         </div>
       ) : (
-        <>
-          <ul className="space-y-1">
-            {cards.map((card) => {
+        <div className="px-2 pb-1.5">
+          <ul className="overflow-hidden rounded-xl bg-surface-muted/40">
+            {cards.map((card, index) => {
               const isActive = activeCardId === card.id
+              const isLast = index === cards.length - 1
+
               return (
-                <li key={card.id}>
+                <li key={card.id} className="group relative">
                   <button
+                    type="button"
                     onClick={() => onSelect(isActive ? null : card.id)}
                     title={`${card.name} — ${card.transactionCount} lançamento${card.transactionCount !== 1 ? 's' : ''}, ${card.fixedCount} fixa${card.fixedCount !== 1 ? 's' : ''}`}
-                    className={`flex w-full items-center justify-between gap-2 rounded-md px-1.5 py-1 text-left transition-colors ${
-                      isActive
-                        ? 'bg-accent/10 ring-1 ring-accent/30'
-                        : 'hover:bg-surface-muted'
+                    className={`relative flex w-full items-center gap-2.5 px-2.5 py-2.5 text-left transition-colors ${
+                      isActive ? 'bg-accent/[0.06]' : 'group-hover:bg-surface-muted/60'
                     }`}
                   >
-                    <span className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      aria-hidden
+                      className="relative flex h-[26px] w-[38px] shrink-0 items-center justify-center overflow-hidden rounded-[6px] ring-1 ring-inset ring-black/[0.10] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"
+                      style={{
+                        backgroundImage: `linear-gradient(145deg, ${card.color} 0%, ${card.color}d9 62%, ${card.color}b3 100%)`,
+                      }}
+                    >
+                      <span className="absolute top-[6px] left-[6px] h-[7px] w-[9px] rounded-[2px] bg-white/35" />
+                      <span className="absolute right-[6px] bottom-[6px] h-[2px] w-[13px] rounded-full bg-white/45" />
+                    </span>
+
+                    <span className="min-w-0 flex-1">
                       <span
-                        className="h-2.5 w-4 shrink-0 rounded-[2px]"
-                        style={{ backgroundColor: card.color }}
-                      />
-                      <span
-                        className={`block truncate text-[10px] ${
-                          isActive ? 'font-semibold text-accent' : 'text-text-secondary'
+                        className={`block truncate text-[13.5px] leading-5 tracking-tight ${
+                          isActive ? 'font-semibold text-accent' : 'font-medium text-text-primary'
                         }`}
                       >
                         {card.name}
                       </span>
+                      <span className="mt-0.5 flex items-center gap-1 text-[11px] leading-4 text-text-tertiary">
+                        <Receipt size={10} strokeWidth={2} />
+                        {card.transactionCount} lançamento{card.transactionCount !== 1 ? 's' : ''}
+                        {card.fixedCount > 0 && (
+                          <>
+                            <span aria-hidden className="text-text-tertiary/40">
+                              ·
+                            </span>
+                            {card.fixedCount} fixa{card.fixedCount !== 1 ? 's' : ''}
+                          </>
+                        )}
+                      </span>
                     </span>
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      <span className="inline-flex items-center gap-0.5 text-[9px] text-text-tertiary">
-                        <Receipt size={9} strokeWidth={2} />
-                        {card.transactionCount}
-                      </span>
-                      <span className="text-[10px] font-medium text-text-primary tabular-nums">
-                        {formatBRL(card.totalSpent)}
-                      </span>
+
+                    <span
+                      className={`shrink-0 text-[14.5px] font-semibold leading-5 tabular-nums tracking-tight ${
+                        isActive ? 'text-accent' : 'text-text-primary'
+                      }`}
+                    >
+                      {formatBRL(card.totalSpent)}
                     </span>
                   </button>
+
+                  {!isLast && (
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute inset-x-2.5 bottom-0 h-px bg-border/50"
+                    />
+                  )}
                 </li>
               )
             })}
           </ul>
 
-          <div className="mt-1.5 flex items-baseline justify-between border-t border-border/60 pt-1.5">
-            <span className="text-[9px] uppercase tracking-wide text-text-tertiary">Fatura total</span>
-            <span className="text-xs font-bold text-text-primary tabular-nums">{formatBRL(total)}</span>
+          <div className="mt-1 flex items-baseline justify-between border-t border-dashed border-border/70 px-2.5 pt-2.5 pb-1">
+            <span className="text-[12px] tracking-tight text-text-secondary">Fatura total</span>
+            <span className="text-[16px] font-semibold tabular-nums tracking-tight text-text-primary">
+              {formatBRL(total)}
+            </span>
           </div>
-        </>
+        </div>
       )}
     </div>
   )

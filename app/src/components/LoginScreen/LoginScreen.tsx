@@ -1,5 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
-import gsap from 'gsap';
+import { useState, useRef } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
 
@@ -16,61 +15,6 @@ export function LoginScreen() {
   const [val, setVal] = useState('');
 
   const boxRef = useRef<HTMLDivElement>(null);
-  const svgRef = useRef<SVGSVGElement>(null);
-  const carRef = useRef<SVGGElement>(null);
-  const roadRef = useRef<SVGPathElement>(null);
-  const famRef = useRef<SVGGElement>(null);
-  const doorRef = useRef<SVGRectElement>(null);
-  const litRef = useRef<SVGRectElement>(null);
-  const smkRef = useRef<SVGGElement>(null);
-  const smkInnerRef = useRef<SVGGElement>(null);
-
-  // Animação narrativa em loop contínuo: carro chega → família entra → reinicia
-  useEffect(() => {
-    const c = gsap.context(() => {
-      // Entrada da cena: uma única vez, fora do loop
-      gsap.from(svgRef.current, { scale: 0.85, opacity: 0, duration: 0.9, ease: 'power3.out' });
-
-      const tl = gsap.timeline({ repeat: -1, repeatDelay: 0.15, defaults: { ease: 'power2.inOut' } });
-
-      // Estado inicial de cada ciclo: carro bem fora do viewBox (que começa em -110)
-      tl.set(carRef.current, { x: -175, opacity: 1 })
-        .set(roadRef.current, { opacity: 1, strokeDashoffset: 150, attr: { 'stroke-dashoffset': 150 } })
-        .set(doorRef.current, { opacity: 1, attr: { width: 16 } })
-        .set(litRef.current, { opacity: 0 })
-        .set(famRef.current, { opacity: 0, x: -25, y: 78, scale: 1 })
-        .set(smkRef.current, { opacity: 0.3, y: 0 });
-
-      // Carro entra de longe; a estrada é desenhada no mesmo ritmo e apaga conforme ele se aproxima
-      tl.to(carRef.current, { x: -25, duration: 3, ease: 'power1.inOut' }, '+=0.3')
-        .to(roadRef.current, { strokeDashoffset: 0, duration: 3, ease: 'power1.inOut' }, '<')
-        .to(roadRef.current, { opacity: 0, duration: 1.8, ease: 'power2.in' }, '<1.1');
-
-      // Família sai do carro e caminha até a porta
-      tl.to(famRef.current, { opacity: 1, duration: 0.3 })
-        .to(famRef.current, { x: 42, duration: 2.2, ease: 'power1.inOut' })
-        .to(doorRef.current, { attr: { width: 1 }, duration: 0.4, ease: 'power2.out' })
-        .to(litRef.current, { opacity: 0.9, duration: 0.3 }, '-=0.2')
-        .to(famRef.current, { x: 50, scale: 0.1, opacity: 0, duration: 0.5, ease: 'power1.in' })
-        .to(doorRef.current, { attr: { width: 16 }, duration: 0.3, ease: 'power2.in' })
-        .to(litRef.current, { opacity: 0, duration: 0.2 }, '<')
-        .to(smkRef.current, { opacity: 0.8, y: -12, duration: 1.2, ease: 'sine.out' });
-
-      // Fim do ciclo: o carro some (o rastro já apagou na chegada), sem pausa vazia antes de recomeçar
-      tl.to(carRef.current, { opacity: 0, duration: 0.5, ease: 'sine.in' }, '+=0.4')
-        .to(smkRef.current, { opacity: 0.3, y: 0, duration: 0.5, ease: 'sine.inOut' }, '<');
-
-      // Idle: fumaça flutua continuamente (grupo interno, sem brigar com a timeline)
-      gsap.to(smkInnerRef.current, {
-        y: -3,
-        duration: 2,
-        ease: 'sine.inOut',
-        yoyo: true,
-        repeat: -1,
-      });
-    }, boxRef);
-    return () => c.revert();
-  }, []);
 
   const onChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const v = e.target.value;
@@ -85,21 +29,17 @@ export function LoginScreen() {
     setError(null);
     setLoading(true);
     try {
-      // Verifica se o e-mail já tem conta cadastrada sem fazer login real
       const { data, error: err } = await supabase.auth.signInWithPassword({ email, password: '' });
       if (data?.user) {
         setStep('password');
       } else if (err) {
         const m = err.message.toLowerCase();
-        // Se retornar "invalid login" ou similar, o e-mail existe mas a senha está vazia → pede senha
-        // Se retornar "email not confirmed", avisa o usuário
         if (m.includes('email not confirmed')) {
           setError('Confirme seu e-mail antes de entrar. Verifique sua caixa de entrada.');
           setStep('password');
         } else if (m.includes('invalid login') || m.includes('wrong password') || m.includes('bad credentials')) {
           setStep('password');
         } else {
-          // Qualquer outro erro: manda para signup (e-mail provavelmente não existe)
           setStep('signup');
         }
       } else {
@@ -151,18 +91,86 @@ export function LoginScreen() {
   const onSubmit = step === 'email' ? submitEmail : step === 'password' ? submitPw : submitSignup;
 
   return (
-    <div ref={boxRef} className="min-h-screen flex items-center justify-center overflow-hidden relative bg-[#f7f4ef]">
+    <div ref={boxRef} className="min-h-screen flex items-center justify-center overflow-hidden relative bg-surface-muted">
+      {/* CSS-only animation styles */}
+      <style>{`
+        @keyframes login-scene-enter {
+          from { transform: scale(0.85); opacity: 0; }
+          to { transform: scale(1); opacity: 1; }
+        }
+        @keyframes login-car-drive {
+          0% { transform: translateX(-175px); opacity: 1; }
+          25% { transform: translateX(-25px); opacity: 1; }
+          70% { transform: translateX(-25px); opacity: 1; }
+          80% { transform: translateX(-25px); opacity: 0; }
+          100% { transform: translateX(-175px); opacity: 0; }
+        }
+        @keyframes login-road-draw {
+          0% { stroke-dashoffset: 150; opacity: 1; }
+          25% { stroke-dashoffset: 0; opacity: 1; }
+          40% { stroke-dashoffset: 0; opacity: 0; }
+          100% { stroke-dashoffset: 150; opacity: 0; }
+        }
+        @keyframes login-family-walk {
+          0%, 25% { opacity: 0; transform: translate(-25px, 78px) scale(1); }
+          30% { opacity: 1; transform: translate(-25px, 78px) scale(1); }
+          50% { opacity: 1; transform: translate(42px, 78px) scale(1); }
+          55% { opacity: 1; transform: translate(50px, 78px) scale(0.1); }
+          60%, 100% { opacity: 0; transform: translate(50px, 78px) scale(0.1); }
+        }
+        @keyframes login-door {
+          0%, 48% { width: 16px; }
+          53% { width: 1px; }
+          58% { width: 16px; }
+          100% { width: 16px; }
+        }
+        @keyframes login-light {
+          0%, 50% { opacity: 0; }
+          54% { opacity: 0.9; }
+          58% { opacity: 0; }
+          100% { opacity: 0; }
+        }
+        @keyframes login-smoke-rise {
+          0%, 55% { opacity: 0.3; transform: translateY(0); }
+          65% { opacity: 0.8; transform: translateY(-12px); }
+          75% { opacity: 0.3; transform: translateY(0); }
+          100% { opacity: 0.3; transform: translateY(0); }
+        }
+        @keyframes login-smoke-idle {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-3px); }
+        }
+        .login-svg { animation: login-scene-enter 0.9s cubic-bezier(0.33, 1, 0.68, 1) both; }
+        .login-car { animation: login-car-drive 10s ease-in-out infinite; }
+        .login-road { animation: login-road-draw 10s ease-in-out infinite; }
+        .login-family { animation: login-family-walk 10s ease-in-out infinite; }
+        .login-door { animation: login-door 10s ease-in-out infinite; }
+        .login-light { animation: login-light 10s ease-in-out infinite; }
+        .login-smoke { animation: login-smoke-rise 10s ease-in-out infinite; }
+        .login-smoke-inner { animation: login-smoke-idle 2s ease-in-out infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .login-svg, .login-car, .login-road, .login-family,
+          .login-door, .login-light, .login-smoke, .login-smoke-inner {
+            animation: none !important;
+          }
+          .login-car { transform: translateX(-25px); opacity: 1; }
+          .login-road { stroke-dashoffset: 0; opacity: 1; }
+          .login-family { opacity: 0; }
+          .login-smoke { opacity: 0.3; }
+        }
+      `}</style>
+
       <div
         className="absolute inset-0 pointer-events-none"
-        style={{ background: 'radial-gradient(ellipse at 50% 30%, rgba(196,112,75,0.06) 0%, transparent 70%)' }}
+        style={{ background: 'radial-gradient(ellipse at 50% 30%, rgba(212,96,58,0.05) 0%, transparent 70%)' }}
       />
       <div className="relative z-10 flex flex-col items-center max-w-sm w-full px-6">
-        {/* SVG narrativo com animação em loop */}
+        {/* SVG narrativo com animação CSS pura (substitui GSAP) */}
         <svg
-          ref={svgRef}
           viewBox="-110 -5 260 130"
-          className="w-full max-w-[340px] h-auto mb-6 drop-shadow-lg"
+          className="login-svg w-full max-w-[340px] h-auto mb-6 drop-shadow-lg"
           fill="none"
+          aria-hidden="true"
         >
           {/* Chão e vegetação */}
           <ellipse cx="50" cy="100" rx="95" ry="12" fill="#d1fae5" />
@@ -175,8 +183,8 @@ export function LoginScreen() {
           <rect x="62" y="33" width="6" height="13" rx="1" fill="#f97316" />
 
           {/* Fumaça */}
-          <g ref={smkRef} opacity="0.3">
-            <g ref={smkInnerRef}>
+          <g className="login-smoke" opacity="0.3">
+            <g className="login-smoke-inner">
               <circle cx="65" cy="27" r="3" fill="#94a3b8" />
               <circle cx="68" cy="19" r="4" fill="#94a3b8" />
               <circle cx="64" cy="11" r="5" fill="#94a3b8" />
@@ -193,13 +201,13 @@ export function LoginScreen() {
 
           {/* Fundo escuro da porta (visível quando aberta) */}
           <rect x="42" y="68" width="16" height="26" fill="#1e293b" />
-          <rect ref={litRef} x="42" y="68" width="16" height="26" fill="#fef3c7" opacity="0" />
+          <rect className="login-light" x="42" y="68" width="16" height="26" fill="#fef3c7" opacity="0" />
           {/* Porta: rect simples que encolhe para a esquerda (simula dobradiça sem transform-origin) */}
-          <rect ref={doorRef} x="42" y="68" width="16" height="26" rx="1" fill="#475569" />
+          <rect className="login-door" x="42" y="68" width="16" height="26" rx="1" fill="#475569" />
 
           {/* Estrada */}
           <path
-            ref={roadRef}
+            className="login-road"
             d="M-175 97L-25 97"
             stroke="#d4c4b0"
             strokeWidth="3"
@@ -210,7 +218,7 @@ export function LoginScreen() {
           />
 
           {/* Carro - começa fora da cena à esquerda */}
-          <g ref={carRef} transform="translate(-175, 0)">
+          <g className="login-car" style={{ transform: 'translateX(-175px)' }}>
             <rect x="-13" y="84" width="26" height="11" rx="3" fill="#c4704b" />
             <rect x="-9" y="78" width="18" height="8" rx="2" fill="#e8a87c" />
             <circle cx="-7" cy="96" r="3.5" fill="#475569" />
@@ -219,7 +227,7 @@ export function LoginScreen() {
           </g>
 
           {/* Família (oculta até carro chegar) */}
-          <g ref={famRef} opacity="0">
+          <g className="login-family" opacity="0">
             <circle cx="0" cy="0" r="3" fill="#475569" />
             <rect x="-2" y="3" width="4" height="10" rx="2" fill="#475569" />
             <circle cx="8" cy="2" r="2.5" fill="#64748b" />
@@ -246,6 +254,9 @@ export function LoginScreen() {
         {/* Steps email/password/signup: input + botão */}
         {step !== 'welcome' && (
           <form onSubmit={onSubmit} className="w-full max-w-[280px] space-y-3">
+            <label htmlFor="loginInput" className="sr-only">
+              {step === 'email' ? 'E-mail ou telefone' : step === 'password' ? 'Senha' : 'Seu nome'}
+            </label>
             <input
               id="loginInput"
               ref={(el) => {
@@ -253,6 +264,8 @@ export function LoginScreen() {
               }}
               type={tp}
               required
+              aria-required="true"
+              aria-invalid={!!error}
               value={val}
               onChange={onChange}
               placeholder={ph[step]}
@@ -272,13 +285,13 @@ export function LoginScreen() {
               disabled={loading || !val}
               className="w-full py-3 rounded-full bg-[#c4704b] text-white font-medium shadow-md hover:bg-[#b06040] active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed transition-all text-sm"
             >
-              {loading ? '...' : step === 'email' ? 'Continuar' : step === 'password' ? 'Entrar na casa' : 'Criar minha casa ✨'}
+              {loading ? 'Carregando...' : step === 'email' ? 'Continuar' : step === 'password' ? 'Entrar na casa' : 'Criar minha casa'}
             </button>
           </form>
         )}
 
         {error && (
-          <div className="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs animate-pulse w-full max-w-[280px] text-center">
+          <div role="alert" className="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs w-full max-w-[280px] text-center">
             {error}
           </div>
         )}
@@ -297,7 +310,7 @@ export function LoginScreen() {
           </button>
         )}
 
-        <p className="mt-8 text-xs text-[#b8a898]">Seus dados ficam seguros no Supabase 🔒</p>
+        <p className="mt-8 text-xs text-[#b8a898]">Seus dados ficam seguros no Supabase</p>
       </div>
     </div>
   );

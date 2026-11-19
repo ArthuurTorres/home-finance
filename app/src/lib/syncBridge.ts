@@ -1,4 +1,5 @@
 import { useExpenseStore } from '../store/useExpenseStore'
+import type { Scope } from '../utils/finance'
 import { bootstrapSync, pushSnapshot, snapshotOf, type Snapshot } from './sync'
 
 /**
@@ -8,6 +9,7 @@ import { bootstrapSync, pushSnapshot, snapshotOf, type Snapshot } from './sync'
  */
 
 const DEBOUNCE_MS = 800
+const MAX_RETRIES = 3
 
 let stopCurrent: (() => void) | null = null
 
@@ -16,19 +18,20 @@ export function stopSync(): void {
   stopCurrent = null
 }
 
-export function startSync(userId: string, onStatus?: (message: string) => void): () => void {
+export function startSync(userId: string, householdId: string, scope: Scope, onStatus?: (message: string) => void): () => void {
   stopSync()
 
-  let paused = false
   let timer: ReturnType<typeof setTimeout> | null = null
   let inFlight = false
   let dirty = false
   let last = ''
+  let retries = 0
+  let unsubscribe: (() => void) | null = null
 
-  const current = (): Snapshot => snapshotOf(useExpenseStore.getState())
+  const current = (): Snapshot => snapshotOf(useExpenseStore.getState(), householdId, scope)
 
   const flush = async () => {
-    if (inFlight || paused) {
+    if (inFlight) {
       dirty = true
       return
     }
@@ -41,11 +44,18 @@ export function startSync(userId: string, onStatus?: (message: string) => void):
     try {
       await pushSnapshot(snapshot, userId)
       last = serialized
+      retries = 0
     } catch (error) {
-      // Marca como processado para o aviso abaixo não retriggerar a gravação
-      // em looping; a próxima mudança real do estado tenta de novo.
-      last = serialized
-      onStatus?.(`Não foi possível salvar na nuvem: ${(error as Error).message}`)
+      retries += 1
+      const message = (error as Error).message
+      onStatus?.(`Não foi possível salvar na nuvem: ${message}`)
+      if (retries <= MAX_RETRIES) {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(() => {
+          timer = null
+          void flush()
+        }, DEBOUNCE_MS * retries)
+      }
     } finally {
       inFlight = false
       if (dirty) void flush()
@@ -60,18 +70,18 @@ export function startSync(userId: string, onStatus?: (message: string) => void):
     }, DEBOUNCE_MS)
   }
 
-  const unsubscribe = useExpenseStore.subscribe(schedule)
-
   const bootstrap = async () => {
-    paused = true
     try {
-      const result = await bootstrapSync(userId)
-      if (result === 'uploaded') onStatus?.('Dados deste navegador enviados para sua conta.')
+      await bootstrapSync(userId, householdId, scope)
     } catch (error) {
-      onStatus?.(`Sincronização indisponível: ${(error as Error).message}`)
+      const message = (error as Error).message
+      onStatus?.(`Sincronização indisponível: ${message}`)
     } finally {
       last = JSON.stringify(current())
-      paused = false
+      // Só ativa a subscription DEPOIS do bootstrap, para que o estado
+      // já populado não dispare um push com dados "vazios" (reseteados
+      // por setActiveScope) antes de o fetch resolver.
+      unsubscribe = useExpenseStore.subscribe(schedule)
       if (dirty) void flush()
     }
   }
@@ -79,7 +89,7 @@ export function startSync(userId: string, onStatus?: (message: string) => void):
   void bootstrap()
 
   const stopper = () => {
-    unsubscribe()
+    unsubscribe?.()
     if (timer) clearTimeout(timer)
     timer = null
   }

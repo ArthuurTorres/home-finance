@@ -223,7 +223,7 @@ export function CardManagerModal({ isOpen, onClose }: CardManagerModalProps) {
 
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-text-primary truncate">{card.name}</p>
-                    <p className="text-[11px] text-text-tertiary tabular-nums">
+                    <p className="text-xs text-text-tertiary tabular-nums">
                       {count} {count === 1 ? 'lançamento' : 'lançamentos'}
                     </p>
                   </div>

@@ -345,7 +345,7 @@ export function CategoryManager({ isOpen, onClose }: CategoryManagerProps) {
                       <p className="text-sm font-semibold text-text-primary truncate">{cat}</p>
                     )}
                     {isEditing && !renaming && (
-                      <p className="text-[11px] text-text-tertiary">
+                      <p className="text-xs text-text-tertiary">
                         Clique no ícone para trocar — use o campo abaixo para renomear
                       </p>
                     )}

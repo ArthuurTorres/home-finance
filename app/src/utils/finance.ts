@@ -82,13 +82,15 @@ export const ESSENTIALITY_OPTIONS = [
 
 export type Essentiality = typeof ESSENTIALITY_OPTIONS[number]['value']
 
-// --- Privacidade da Transação ---
+// --- Escopo do dado: da casa ou só meu ---
 export const PRIVACY_OPTIONS = [
-  { value: 'family', label: 'Visível para todos', emoji: '👥' },
+  { value: 'house', label: 'Visível para todos', emoji: '👥' },
   { value: 'personal', label: 'Só eu vejo', emoji: '🔒' },
 ] as const
 
-export type Privacy = typeof PRIVACY_OPTIONS[number]['value']
+export type Scope = typeof PRIVACY_OPTIONS[number]['value']
+/** @deprecated use Scope */
+export type Privacy = Scope
 
 export const ExpenseSchema = z.object({
   id: z.string().uuid(),
@@ -109,7 +111,7 @@ export const ExpenseSchema = z.object({
   memberId: z.string().uuid().optional(),
   essentiality: z.enum(['essential', 'necessary', 'extra']).nullable().optional(),
   tags: z.array(z.string()).optional(),
-  privacy: z.enum(['family', 'personal']).optional(),
+  scope: z.enum(['house', 'personal']).optional(),
 })
 export type Expense = z.infer<typeof ExpenseSchema>
 

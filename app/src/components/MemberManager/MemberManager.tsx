@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Users, Plus, Pencil, Trash2, ArrowLeftRight } from 'lucide-react'
+import { Users, Pencil, Trash2, ArrowLeftRight } from 'lucide-react'
 import { useExpenseStore } from '../../store/useExpenseStore'
 import { MEMBER_COLORS, MEMBER_AVATARS, MALE_AVATARS, FEMALE_AVATARS } from '../../utils/finance'
 import type { Member, MemberAvatar } from '../../utils/finance'
@@ -30,11 +30,10 @@ interface MemberManagerModalProps {
   onClose: () => void
 }
 
-type Mode = 'list' | 'add' | 'edit'
+type Mode = 'list' | 'edit'
 
 export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
   const members = useExpenseStore((s) => s.members)
-  const addMember = useExpenseStore((s) => s.addMember)
   const updateMember = useExpenseStore((s) => s.updateMember)
   const removeMember = useExpenseStore((s) => s.removeMember)
   const expenses = useExpenseStore((s) => s.expenses)
@@ -60,7 +59,7 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
   }, [isOpen, members.length])
 
   useEffect(() => {
-    if (mode === 'add' || mode === 'edit') {
+    if (mode === 'edit') {
       setTimeout(() => nameRef.current?.focus(), 50)
     }
   }, [mode])
@@ -70,9 +69,7 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
     const trimmed = name.trim()
     if (!trimmed) return
 
-    if (mode === 'add') {
-      addMember({ name: trimmed, color, avatar })
-    } else if (editingMember) {
+    if (editingMember) {
       updateMember(editingMember.id, { name: trimmed, color, avatar })
     }
     setMode('list')
@@ -102,12 +99,12 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
   const linkedCount = deleteTarget ? getMemberExpenseCount(deleteTarget.id) : 0
 
   // ── Formulário ──
-  if (mode === 'add' || mode === 'edit') {
+  if (mode === 'edit') {
     return (
       <ManagerShell
         isOpen={isOpen}
         onClose={onClose}
-        title={mode === 'add' ? 'Novo membro' : 'Editar membro'}
+        title="Editar membro"
         subtitle="Quem participa das finanças da casa"
         accent={color}
         icon={<Users size={20} />}
@@ -181,6 +178,8 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
                       type="button"
                       onClick={() => setAvatar(av)}
                       title={AVATAR_LABELS[av]}
+                      aria-label={AVATAR_LABELS[av]}
+                      aria-pressed={avatar === av}
                       className={`rounded-xl p-1 transition-all duration-200 ${
                         avatar === av
                           ? 'ring-2 ring-offset-1 ring-offset-surface ring-accent bg-accent/10'
@@ -207,7 +206,7 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
               type="submit"
               className="flex-1 py-2.5 px-4 rounded-xl bg-accent text-white font-semibold hover:bg-accent-hover active:scale-[0.98] transition-all shadow-lg shadow-accent/25 text-sm"
             >
-              {mode === 'add' ? 'Criar membro' : 'Salvar'}
+              Salvar
             </button>
           </div>
         </form>
@@ -222,17 +221,13 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
         isOpen={isOpen}
         onClose={onClose}
         title="Gerenciar membros"
-        subtitle={`${members.length} ${members.length === 1 ? 'membro' : 'membros'} cadastrados`}
+        subtitle={`${members.length} ${members.length === 1 ? 'membro cadastrado' : 'membros cadastrados'}`}
         accent="#a855f7"
         icon={<Users size={20} />}
         footer={
-          <button
-            onClick={() => setMode('add')}
-            className="w-full py-2.5 px-4 rounded-xl bg-accent text-white font-semibold hover:bg-accent-hover active:scale-[0.98] transition-all shadow-lg shadow-accent/25 text-sm flex items-center justify-center gap-2"
-          >
-            <Plus size={16} />
-            Adicionar membro
-          </button>
+          <p className="text-xs text-text-tertiary text-center leading-relaxed">
+            Quem entra pelo código de convite da Casa já aparece aqui automaticamente.
+          </p>
         }
       >
         {members.length === 0 ? (
@@ -240,8 +235,8 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
             <div className="w-16 h-16 rounded-2xl bg-surface-muted mx-auto mb-3 flex items-center justify-center">
               <Users size={28} className="text-text-tertiary" />
             </div>
-            <p className="text-sm text-text-secondary font-medium">Nenhum membro cadastrado</p>
-            <p className="text-xs text-text-tertiary mt-1">Adicione membros para acompanhar gastos por pessoa</p>
+            <p className="text-sm text-text-secondary font-medium">Nenhum membro ainda</p>
+            <p className="text-xs text-text-tertiary mt-1">Compartilhe o código de convite da Casa para as pessoas entrarem</p>
           </div>
         ) : (
           <div className="space-y-2">
@@ -267,7 +262,7 @@ export function MemberManager({ isOpen, onClose }: MemberManagerModalProps) {
 
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-text-primary truncate">{member.name}</p>
-                    <p className="text-[11px] text-text-tertiary">
+                    <p className="text-xs text-text-tertiary">
                       {count} {count === 1 ? 'transação' : 'transações'}
                     </p>
                   </div>

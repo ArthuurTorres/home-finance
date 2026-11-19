@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useId, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
 interface ManagerShellProps {
@@ -10,7 +10,13 @@ interface ManagerShellProps {
   icon: ReactNode
   children: ReactNode
   footer?: ReactNode
+  /** largura máxima do diálogo (padrão max-w-lg) */
+  maxWidth?: string
 }
+
+/** Elementos focáveis dentro do modal para o focus trap */
+const FOCUSABLE =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 export function ManagerShell({
   isOpen,
@@ -21,7 +27,65 @@ export function ManagerShell({
   icon,
   children,
   footer,
+  maxWidth = 'max-w-lg',
 }: ManagerShellProps) {
+  const titleId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+
+  // Focus trap + restore focus on close
+  useEffect(() => {
+    if (!isOpen) return
+
+    // Save the element that had focus before the modal opened
+    previousFocusRef.current = document.activeElement as HTMLElement | null
+
+    // Move focus into the dialog after render
+    requestAnimationFrame(() => {
+      const firstFocusable = dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE)
+      firstFocusable?.focus()
+    })
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        onClose()
+        return
+      }
+
+      // Tab / Shift+Tab focus trap
+      if (e.key !== 'Tab') return
+      const dialog = dialogRef.current
+      if (!dialog) return
+
+      const focusableElements = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE))
+      if (focusableElements.length === 0) return
+
+      const firstEl = focusableElements[0]
+      const lastEl = focusableElements[focusableElements.length - 1]
+
+      if (e.shiftKey) {
+        if (document.activeElement === firstEl) {
+          e.preventDefault()
+          lastEl.focus()
+        }
+      } else {
+        if (document.activeElement === lastEl) {
+          e.preventDefault()
+          firstEl.focus()
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      // Restore focus to the element that triggered the modal
+      previousFocusRef.current?.focus()
+    }
+  }, [isOpen, onClose])
+
   if (!isOpen) return null
 
   return (
@@ -33,20 +97,23 @@ export function ManagerShell({
       />
 
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        className="relative w-full max-w-lg max-h-[88vh] flex flex-col rounded-2xl bg-surface border border-border shadow-2xl animate-scale-in overflow-hidden"
+        aria-labelledby={titleId}
+        className={`relative w-full ${maxWidth} max-h-[88vh] flex flex-col rounded-2xl bg-surface border border-border shadow-2xl animate-scale-in overflow-hidden`}
       >
         <div className="relative px-6 pt-6 pb-5 border-b border-border">
           <div className="flex items-start gap-4">
             <div
               className="flex-shrink-0 w-11 h-11 rounded-xl flex items-center justify-center"
               style={{ backgroundColor: `${accent}1a`, color: accent }}
+              aria-hidden="true"
             >
               {icon}
             </div>
             <div className="flex-1 min-w-0">
-              <h2 className="text-lg font-semibold text-text-primary leading-tight">{title}</h2>
+              <h2 id={titleId} className="text-lg font-semibold text-text-primary leading-tight">{title}</h2>
               <p className="text-xs text-text-tertiary mt-0.5">{subtitle}</p>
             </div>
             <button

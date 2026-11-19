@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useExpenseStore } from '../../store/useExpenseStore'
 import { parseBRL, formatBRL, getInstallmentValue, ESSENTIALITY_OPTIONS, PRIVACY_OPTIONS } from '../../utils/finance'
-import type { Category, CardId, TransactionType, Member, MemberAvatar, Essentiality } from '../../utils/finance'
+import type { Category, CardId, TransactionType, Member, MemberAvatar, Essentiality, Scope } from '../../utils/finance'
 import { CreditCard } from '../CreditCard/CreditCard'
 import { AvatarIcon } from '../AvatarIcon/AvatarIcon'
 import { getCategoryIcon } from '../../utils/categoryIcons'
@@ -21,7 +21,7 @@ interface FormState {
   memberId: string | undefined
   essentiality: Essentiality | null
   tags: string[]
-  privacy: 'family' | 'personal'
+  scope: Scope
 }
 
 const INITIAL_FORM: FormState = {
@@ -39,7 +39,7 @@ const INITIAL_FORM: FormState = {
   memberId: undefined,
   essentiality: null,
   tags: [],
-  privacy: 'family',
+  scope: 'house',
 }
 
 const INSTALLMENT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
@@ -60,6 +60,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
   const cards = useExpenseStore((s) => s.cards)
   const banks = useExpenseStore((s) => s.banks)
   const members = useExpenseStore((s) => s.members)
+  const activeScope = useExpenseStore((s) => s.activeScope)
 
   const getInitials = (name: string) => {
     const parts = name.trim().split(/\s+/)
@@ -74,7 +75,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
     return <span className="text-white font-bold text-xs">{getInitials(name)}</span>
   }
 
-  const [form, setForm] = useState<FormState>(INITIAL_FORM)
+  const [form, setForm] = useState<FormState>({ ...INITIAL_FORM, scope: activeScope })
   const [tagInput, setTagInput] = useState('')
   const amountRef = useRef<HTMLInputElement>(null)
 
@@ -98,13 +99,14 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
           memberId: expense.memberId,
           essentiality: expense.essentiality ?? null,
           tags: expense.tags ?? [],
-          privacy: expense.privacy ?? 'family',
+          scope: expense.scope ?? 'house',
         })
         amountRef.current?.focus()
       }
     } else {
       setForm((f) => ({
         ...INITIAL_FORM,
+        scope: activeScope,
         category: categories[0] ?? '',
         cardId: (filters.cardId !== 'all' ? filters.cardId : f.cardId) || (cards[0]?.id ?? ''),
         bankId: '',
@@ -183,7 +185,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
       type: form.type,
       essentiality: form.type === 'income' ? null : form.essentiality,
       tags: form.tags,
-      privacy: form.privacy,
+      scope: form.scope,
     }
 
     if (editingId) {
@@ -194,6 +196,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
 
     setForm({
       ...INITIAL_FORM,
+      scope: activeScope,
       cardId: (filters.cardId !== 'all' ? filters.cardId : form.cardId) || (cards[0]?.id ?? ''),
     })
     onSuccess?.()
@@ -204,6 +207,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
     setEditingId(null)
     setForm({
       ...INITIAL_FORM,
+      scope: activeScope,
       cardId: (filters.cardId !== 'all' ? filters.cardId : form.cardId) || (cards[0]?.id ?? ''),
     })
     amountRef.current?.focus()
@@ -219,7 +223,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
       isRecurring: false,
       cardId: next === 'income' ? ('cash' as CardId) : f.cardId,
       essentiality: null,
-      privacy: 'family',
+      scope: 'house',
     }))
   }
 
@@ -713,9 +717,9 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
             <button
               key={opt.value}
               type="button"
-              onClick={() => setForm((f) => ({ ...f, privacy: opt.value }))}
+              onClick={() => setForm((f) => ({ ...f, scope: opt.value }))}
               className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
-                form.privacy === opt.value
+                form.scope === opt.value
                   ? 'border-accent bg-accent/10 text-accent shadow-sm'
                   : 'border-border bg-surface text-text-tertiary hover:border-text-tertiary/30'
               }`}

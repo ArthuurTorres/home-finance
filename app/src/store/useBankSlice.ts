@@ -1,0 +1,47 @@
+import type { StateCreator } from 'zustand'
+import { v4 as uuidv4 } from 'uuid'
+import type { Bank } from '../utils/finance'
+import type { ExpenseState } from './useExpenseStore'
+
+export interface BankSlice {
+  banks: Bank[]
+  addBank: (bank: Omit<Bank, 'id'>) => void
+  removeBank: (id: string, redirectToId?: string) => void
+  updateBank: (id: string, data: Partial<Omit<Bank, 'id'>>) => void
+}
+
+export const createBankSlice: StateCreator<ExpenseState, [], [], BankSlice> = (set, get) => ({
+  banks: [],
+
+  addBank: (data) => {
+    const newBank: Bank = { ...data, id: uuidv4() }
+    set((s) => ({ banks: [...s.banks, newBank] }))
+    get().addToast(`Banco "${newBank.name}" criado!`, 'success')
+  },
+
+  removeBank: (id, redirectToId) => {
+    const inUse = get().expenses.some((e) => e.bankId === id)
+    if (inUse && !redirectToId) {
+      get().addToast('Escolha um banco de destino para mover os lançamentos.', 'error')
+      return
+    }
+    if (redirectToId === id) return
+    set((s) => ({
+      banks: s.banks.filter((b) => b.id !== id),
+      expenses: redirectToId
+        ? s.expenses.map((e) => (e.bankId === id ? { ...e, bankId: redirectToId } : e))
+        : s.expenses,
+    }))
+    get().addToast(
+      redirectToId ? 'Banco removido e lançamentos transferidos.' : 'Banco removido.',
+      'info'
+    )
+  },
+
+  updateBank: (id, data) => {
+    set((s) => ({
+      banks: s.banks.map((b) => (b.id === id ? { ...b, ...data } : b)),
+    }))
+    get().addToast('Banco atualizado!', 'success')
+  },
+})

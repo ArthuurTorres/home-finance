@@ -11,10 +11,90 @@ export type TransactionTypeRow = 'income' | 'expense'
 export interface Database {
   public: {
     Tables: {
+      households: {
+        Row: {
+          id: string
+          name: string
+          invite_code: string
+          owner_id: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          name: string
+          invite_code: string
+          owner_id: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string
+          invite_code?: string
+          owner_id?: string
+          created_at?: string
+        }
+        Relationships: []
+      }
+      household_members: {
+        Row: {
+          household_id: string
+          user_id: string
+          role: 'owner' | 'member'
+          joined_at: string
+        }
+        Insert: {
+          household_id: string
+          user_id: string
+          role?: 'owner' | 'member'
+          joined_at?: string
+        }
+        Update: {
+          household_id?: string
+          user_id?: string
+          role?: 'owner' | 'member'
+          joined_at?: string
+        }
+        Relationships: []
+      }
+      profiles: {
+        Row: {
+          user_id: string
+          display_name: string | null
+          phone: string | null
+          avatar: string | null
+          color: string | null
+          onboarded_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          display_name?: string | null
+          phone?: string | null
+          avatar?: string | null
+          color?: string | null
+          onboarded_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          display_name?: string | null
+          phone?: string | null
+          avatar?: string | null
+          color?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       expenses: {
         Row: {
           id: string
           user_id: string
+          owner_id: string
+          household_id: string
+          scope: 'house' | 'personal'
           description: string
           date: string
           amount_cents: number
@@ -37,6 +117,9 @@ export interface Database {
         Insert: {
           id: string
           user_id?: string
+          owner_id?: string
+          household_id?: string
+          scope?: 'house' | 'personal'
           description: string
           date: string
           amount_cents: number
@@ -59,6 +142,9 @@ export interface Database {
         Update: {
           id?: string
           user_id?: string
+          household_id?: string
+          owner_id?: string
+          scope?: 'house' | 'personal'
           description?: string
           date?: string
           amount_cents?: number
@@ -83,6 +169,9 @@ export interface Database {
       banks: {
         Row: {
           user_id: string
+          owner_id: string
+          household_id: string
+          scope: 'house' | 'personal'
           id: string
           name: string
           color: string
@@ -90,6 +179,9 @@ export interface Database {
         }
         Insert: {
           user_id?: string
+          owner_id?: string
+          household_id?: string
+          scope?: 'house' | 'personal'
           id: string
           name: string
           color: string
@@ -97,6 +189,9 @@ export interface Database {
         }
         Update: {
           user_id?: string
+          owner_id?: string
+          household_id?: string
+          scope?: 'house' | 'personal'
           id?: string
           name?: string
           color?: string
@@ -107,6 +202,9 @@ export interface Database {
       cards: {
         Row: {
           user_id: string
+          owner_id: string
+          household_id: string
+          scope: 'house' | 'personal'
           id: string
           name: string
           color: string
@@ -114,6 +212,9 @@ export interface Database {
         }
         Insert: {
           user_id?: string
+          owner_id?: string
+          household_id?: string
+          scope?: 'house' | 'personal'
           id: string
           name: string
           color: string
@@ -121,6 +222,9 @@ export interface Database {
         }
         Update: {
           user_id?: string
+          owner_id?: string
+          household_id?: string
+          scope?: 'house' | 'personal'
           id?: string
           name?: string
           color?: string
@@ -131,18 +235,27 @@ export interface Database {
       categories: {
         Row: {
           user_id: string
+          owner_id: string
+          household_id: string
+          scope: 'house' | 'personal'
           name: string
           icon: string | null
           created_at: string
         }
         Insert: {
           user_id?: string
+          owner_id?: string
+          household_id?: string
+          scope?: 'house' | 'personal'
           name: string
           icon?: string | null
           created_at?: string
         }
         Update: {
           user_id?: string
+          owner_id?: string
+          household_id?: string
+          scope?: 'house' | 'personal'
           name?: string
           icon?: string | null
           created_at?: string
@@ -153,6 +266,7 @@ export interface Database {
         Row: {
           id: string
           user_id: string
+          household_id: string
           name: string
           color: string
           avatar: string | null
@@ -161,6 +275,7 @@ export interface Database {
         Insert: {
           id: string
           user_id?: string
+          household_id?: string
           name: string
           color: string
           avatar?: string | null
@@ -169,6 +284,7 @@ export interface Database {
         Update: {
           id?: string
           user_id?: string
+          household_id?: string
           name?: string
           color?: string
           avatar?: string | null
@@ -179,16 +295,25 @@ export interface Database {
       budgets: {
         Row: {
           user_id: string
+          owner_id: string
+          household_id: string
+          scope: 'house' | 'personal'
           category: string
           limit_cents: number
         }
         Insert: {
           user_id?: string
+          owner_id?: string
+          household_id?: string
+          scope?: 'house' | 'personal'
           category: string
           limit_cents: number
         }
         Update: {
           user_id?: string
+          owner_id?: string
+          household_id?: string
+          scope?: 'house' | 'personal'
           category?: string
           limit_cents?: number
         }
@@ -198,6 +323,9 @@ export interface Database {
         Row: {
           id: string
           user_id: string
+          owner_id: string
+          household_id: string
+          scope: 'house' | 'personal'
           name: string
           target_cents: number
           current_cents: number
@@ -208,6 +336,9 @@ export interface Database {
         Insert: {
           id: string
           user_id?: string
+          owner_id?: string
+          household_id?: string
+          scope?: 'house' | 'personal'
           name: string
           target_cents: number
           current_cents?: number
@@ -218,6 +349,9 @@ export interface Database {
         Update: {
           id?: string
           user_id?: string
+          owner_id?: string
+          household_id?: string
+          scope?: 'house' | 'personal'
           name?: string
           target_cents?: number
           current_cents?: number
@@ -250,7 +384,19 @@ export interface Database {
       }
     }
     Views: Record<string, never>
-    Functions: Record<string, never>
+    Functions: {
+      my_household_ids: { Args: Record<string, never>; Returns: string[] }
+      create_household: { Args: { p_name?: string }; Returns: string }
+      join_household: { Args: { p_code: string }; Returns: string }
+      leave_household: { Args: Record<string, never>; Returns: undefined }
+      rename_household: { Args: { p_name: string }; Returns: undefined }
+      regenerate_invite_code: { Args: Record<string, never>; Returns: string }
+      ensure_profile: { Args: { p_display_name?: string }; Returns: undefined }
+      update_my_profile: { Args: { p_phone?: string; p_avatar?: string; p_color?: string }; Returns: Database['public']['Tables']['profiles']['Row'] }
+      remove_household_member: { Args: { p_user_id: string }; Returns: undefined }
+      transfer_household_ownership: { Args: { p_user_id: string }; Returns: undefined }
+      finish_onboarding: { Args: Record<string, never>; Returns: undefined }
+    }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>
   }

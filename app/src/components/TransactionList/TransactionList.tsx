@@ -29,7 +29,7 @@ export function TransactionList() {
       if (filters.tag !== 'all' && !(e.tags ?? []).includes(filters.tag)) return false
       if (filters.onlyMine && e.memberId !== activeMemberId) return false
       // Despesas marcadas como pessoais não aparecem para os outros membros
-      if (e.privacy === 'personal' && activeMemberId && e.memberId !== activeMemberId) return false
+      if (e.scope === 'personal' && activeMemberId && e.memberId !== activeMemberId) return false
       if (
         filters.search &&
         !e.description.toLowerCase().includes(filters.search.toLowerCase())
@@ -314,7 +314,7 @@ export function TransactionList() {
                           #{tag}
                         </span>
                       ))}
-                      {expense.privacy === 'personal' && (
+                      {expense.scope === 'personal' && (
                         <span className="px-1.5 py-0.5 rounded bg-nude-200 text-nude-600 text-[10px] font-semibold" title="Visível só para o responsável">
                           🔒 Pessoal
                         </span>

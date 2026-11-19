@@ -231,7 +231,7 @@ export function BankManagerModal({ isOpen, onClose }: BankManagerModalProps) {
 
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-text-primary truncate">{bank.name}</p>
-                    <p className="text-[11px] text-text-tertiary">
+                    <p className="text-xs text-text-tertiary">
                       {count} {count === 1 ? 'receita' : 'receitas'} · saldo {fmt(balance)}
                     </p>
                   </div>
