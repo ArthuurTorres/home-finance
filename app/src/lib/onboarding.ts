@@ -1,7 +1,6 @@
 import { supabase } from './supabase'
 import { getMyProfile } from './profile'
 import { useExpenseStore } from '../store/useExpenseStore'
-import type { Member } from '../utils/finance'
 
 /**
  * O tour de boas-vindas só aparece para quem nunca o viu (onboarded_at nulo).
@@ -25,7 +24,7 @@ export async function finishOnboarding(): Promise<void> {
 export async function autoAddMemberOnHousehold(householdId?: string): Promise<void> {
   try {
     // Get the user's profile / current household
-    const profile = await (supabase as any).rpc('ensure_profile', {
+    await (supabase as any).rpc('ensure_profile', {
       p_display_name: undefined,
     }).catch(() => ({ error: null }))
 

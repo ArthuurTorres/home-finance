@@ -161,6 +161,21 @@ export default function App() {
   const activeScope = useExpenseStore((s) => s.activeScope)
   const setActiveScope = useExpenseStore((s) => s.setActiveScope)
 
+  // A direção é definida antes da troca para que o novo painel já monte animado.
+  const [scopeTransition, setScopeTransition] = useState<'idle' | 'house-to-personal' | 'personal-to-house'>('idle')
+
+  const handleScopeChange = (nextScope: 'house' | 'personal') => {
+    if (nextScope === activeScope) return
+    setScopeTransition(nextScope === 'personal' ? 'house-to-personal' : 'personal-to-house')
+    setActiveScope(nextScope)
+  }
+
+  useEffect(() => {
+    if (scopeTransition === 'idle') return
+    const timer = setTimeout(() => setScopeTransition('idle'), 300)
+    return () => clearTimeout(timer)
+  }, [scopeTransition])
+
   // O bloco focado pode não existir no escopo escolhido (ex.: Balança por Membro no Pessoal)
   useEffect(() => {
     setFocusedBlock(null)
@@ -380,12 +395,18 @@ export default function App() {
                 <button
                   key={option.id}
                   type="button"
-                  onClick={() => setActiveScope(option.id)}
+                  onClick={() => handleScopeChange(option.id)}
                   aria-pressed={activeScope === option.id}
-                  className={`flex-1 flex items-center justify-center gap-1.5 rounded-md py-2.5 text-[13px] font-medium transition-all ${
+                  className={`flex-1 flex items-center justify-center gap-1.5 rounded-md py-2.5 text-[13px] font-medium transition-[color,background-color,box-shadow,transform] duration-200 ${
                     activeScope === option.id
                       ? 'bg-surface text-accent shadow-sm font-semibold'
                       : 'text-text-tertiary hover:text-text-secondary'
+                  } ${
+                    scopeTransition === 'personal-to-house' && option.id === 'house'
+                      ? 'animate-flip-in-left'
+                      : scopeTransition === 'house-to-personal' && option.id === 'personal'
+                        ? 'animate-flip-in-right'
+                        : ''
                   }`}
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -430,7 +451,16 @@ export default function App() {
           </nav>
 
           {/* Conteúdo da Sidebar conforme Aba Ativa */}
-          <div className="flex-1 overflow-y-auto hud-scroll p-3 space-y-3">
+          <div
+            key={`sidebar-${activeScope}`}
+            className={`flex-1 overflow-y-auto hud-scroll p-3 space-y-3 ${
+              scopeTransition === 'house-to-personal'
+                ? 'animate-scope-enter-right'
+                : scopeTransition === 'personal-to-house'
+                  ? 'animate-scope-enter-left'
+                  : ''
+            }`}
+          >
 {activeView === 'cards' && (
               <CreditCardList
                 cards={cardSummaries}
@@ -542,6 +572,16 @@ export default function App() {
 
         {/* Conteúdo Principal */}
         <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto hud-scroll bg-surface-muted outline-none">
+          <div
+            key={`content-${activeScope}`}
+            className={`min-h-full ${
+              scopeTransition === 'house-to-personal'
+                ? 'animate-scope-enter-right'
+                : scopeTransition === 'personal-to-house'
+                  ? 'animate-scope-enter-left'
+                  : ''
+            }`}
+          >
           {/* Renderização Condicional: Dashboard do Cartão, Despesas Fixas ou Visão Geral */}
           {selectedCardId ? (
             <div className="max-w-5xl mx-auto px-4 py-6 sm:px-10 sm:py-8">
@@ -664,6 +704,7 @@ export default function App() {
             )}
 </div>
           )}
+          </div>
         </main>
       </div>
 

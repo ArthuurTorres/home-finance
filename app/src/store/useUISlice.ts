@@ -2,7 +2,7 @@ import type { StateCreator } from 'zustand'
 import { v4 as uuidv4 } from 'uuid'
 import type { ExpenseState, Toast } from './useExpenseStore'
 import type { Scope } from '../utils/finance'
-import { DEFAULT_CATEGORIES, DEFAULT_CARDS, DEFAULT_BANKS, DEFAULT_DASHBOARD_ORDER, mergeDashboardOrder, exportToJSON, importFromJSON } from '../utils/finance'
+import { DEFAULT_DASHBOARD_ORDER, mergeDashboardOrder, exportToJSON, importFromJSON } from '../utils/finance'
 import type { BudgetMap } from '../utils/finance'
 
 export interface UISlice {

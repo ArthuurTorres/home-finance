@@ -1,8 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import type { CardId, Category, Scope } from '../utils/finance'
-import { DEFAULT_CATEGORIES, DEFAULT_CARDS, DEFAULT_BANKS, DEFAULT_DASHBOARD_ORDER, validateExpenses, mergeDashboardOrder } from '../utils/finance'
-import type { BudgetMap } from '../utils/finance'
+import type { CardId, Category } from '../utils/finance'
+import { DEFAULT_DASHBOARD_ORDER, validateExpenses, mergeDashboardOrder } from '../utils/finance'
 
 // --- Slice Creators ---
 import { createExpenseSlice, type ExpenseSlice } from './useExpenseSlice'
