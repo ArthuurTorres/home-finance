@@ -242,6 +242,25 @@
   animation: family-enter 8s ease-in-out infinite;
 }
 
+/* Ilustração "Pessoal": pessoa balançando suavemente + moeda caindo no cofrinho */
+@keyframes person-bounce {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-2.5px) rotate(-2deg); }
+}
+.animate-person-bounce {
+  animation: person-bounce 2.4s ease-in-out infinite;
+}
+
+@keyframes coin-drop {
+  0%, 18% { opacity: 0; transform: translateY(-10px); }
+  30% { opacity: 1; }
+  55% { opacity: 1; transform: translateY(10px); }
+  62%, 100% { opacity: 0; transform: translateY(10px); }
+}
+.animate-coin-drop {
+  animation: coin-drop 2.4s ease-in infinite;
+}
+
 /* Sync indicator: slow spin for "syncing" state */
 @keyframes spin-slow {
   from { transform: rotate(0deg); }
@@ -301,6 +320,147 @@
   animation: scope-enter-left 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* === Personal Illustration Animations === */
+
+/* Pop-in bounce when personal illustration enters */
+@keyframes personal-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  50% { transform: scale(1.08); opacity: 1; }
+  70% { transform: scale(0.96); }
+  100% { transform: scale(1); opacity: 1; }
+}
+.animate-personal-pop {
+  animation: personal-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Coin jump animations — staggered bouncing coins */
+@keyframes coin-jump-1 {
+  0%, 100% { transform: translateY(0) scale(1); }
+  30% { transform: translateY(-12px) scale(1.15); }
+  60% { transform: translateY(-4px) scale(0.95); }
+}
+@keyframes coin-jump-2 {
+  0%, 100% { transform: translateY(0) scale(1); }
+  25% { transform: translateY(-16px) scale(1.2); }
+  55% { transform: translateY(-6px) scale(0.9); }
+}
+@keyframes coin-jump-3 {
+  0%, 100% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-20px) scale(1.25); }
+  65% { transform: translateY(-8px) scale(0.92); }
+}
+@keyframes coin-jump-4 {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  40% { transform: translateY(-14px) rotate(15deg); }
+  70% { transform: translateY(-3px) rotate(-5deg); }
+}
+@keyframes coin-jump-5 {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  35% { transform: translateY(-18px) rotate(-12deg); }
+  65% { transform: translateY(-5px) rotate(4deg); }
+}
+.animate-coin-jump-1 { animation: coin-jump-1 2.2s ease-in-out infinite; }
+.animate-coin-jump-2 { animation: coin-jump-2 2.5s ease-in-out 0.15s infinite; }
+.animate-coin-jump-3 { animation: coin-jump-3 2.8s ease-in-out 0.3s infinite; }
+.animate-coin-jump-4 { animation: coin-jump-4 2.0s ease-in-out 0.45s infinite; }
+.animate-coin-jump-5 { animation: coin-jump-5 2.3s ease-in-out 0.6s infinite; }
+
+/* Sparkle twinkle animations */
+@keyframes sparkle-twinkle {
+  0%, 100% { opacity: 0; transform: scale(0.5) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.2) rotate(45deg); }
+}
+.animate-sparkle-1 { animation: sparkle-twinkle 1.8s ease-in-out infinite; }
+.animate-sparkle-2 { animation: sparkle-twinkle 2.1s ease-in-out 0.4s infinite; }
+.animate-sparkle-3 { animation: sparkle-twinkle 1.6s ease-in-out 0.8s infinite; }
+
+/* Arrow slide along trend line */
+@keyframes arrow-slide {
+  0%, 100% { transform: translateX(0); opacity: 0.7; }
+  50% { transform: translateX(4px); opacity: 1; }
+}
+.animate-arrow-slide {
+  animation: arrow-slide 1.5s ease-in-out infinite;
+}
+
+/* Title crossfade animation for scope switch */
+@keyframes scope-title-fade {
+  0% { opacity: 0; transform: translateY(4px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+.animate-scope-title-fade {
+  animation: scope-title-fade 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Enhanced illustration transitions with exit+enter choreography */
+@keyframes scope-illu-enter-right {
+  0% { opacity: 0; transform: translate3d(24px, 0, 0) scale(0.85); }
+  60% { opacity: 1; transform: translate3d(-3px, 0, 0) scale(1.04); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.animate-scope-illu-enter-right {
+  animation: scope-illu-enter-right 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes scope-illu-enter-left {
+  0% { opacity: 0; transform: translate3d(-24px, 0, 0) scale(0.85); }
+  60% { opacity: 1; transform: translate3d(3px, 0, 0) scale(1.04); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.animate-scope-illu-enter-left {
+  animation: scope-illu-enter-left 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Piggy bank wiggle — shakes happily when receiving coins */
+@keyframes piggy-wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  15% { transform: rotate(-6deg); }
+  30% { transform: rotate(5deg); }
+  45% { transform: rotate(-4deg); }
+  60% { transform: rotate(3deg); }
+  75% { transform: rotate(-1deg); }
+  85%, 100% { transform: rotate(0deg); }
+}
+.animate-piggy-wiggle {
+  animation: piggy-wiggle 2.4s ease-in-out infinite;
+}
+
+/* Money float — gentle floating coin toward piggy bank */
+@keyframes money-float {
+  0%, 100% { transform: translateY(0) translateX(0); opacity: 0.8; }
+  25% { transform: translateY(-6px) translateX(4px); opacity: 1; }
+  50% { transform: translateY(-2px) translateX(8px); opacity: 0.9; }
+  75% { transform: translateY(-8px) translateX(3px); opacity: 1; }
+}
+.animate-money-float {
+  animation: money-float 3s ease-in-out infinite;
+}
+
+/* Cartão da galeria: sombra colorida difusa no hover/seleção.
+   A cor vem do cartão via --card-glow (definida inline). */
+.card-art-tile .card-art-surface {
+  transition: box-shadow 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.card-art-tile:hover .card-art-surface,
+.card-art-tile.is-selected .card-art-surface {
+  box-shadow: 0 12px 28px -14px var(--card-glow, rgba(16, 24, 40, 0.25));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-art-tile .card-art-surface {
+    transition: none;
+  }
+}
+
+/* Card gallery staggered entrance */
+@keyframes card-stagger {
+  0% { opacity: 0; transform: translateY(10px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-card-stagger {
+  animation: card-stagger 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* Respect reduced motion preference */
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in,
@@ -308,7 +468,25 @@
   .animate-flip-in-left,
   .animate-flip-in-right,
   .animate-scope-enter-left,
-  .animate-scope-enter-right {
+  .animate-scope-enter-right,
+  .animate-scope-illu-enter-left,
+  .animate-scope-illu-enter-right,
+  .animate-scope-title-fade,
+  .animate-personal-pop,
+  .animate-coin-jump-1,
+  .animate-coin-jump-2,
+  .animate-coin-jump-3,
+  .animate-coin-jump-4,
+  .animate-coin-jump-5,
+  .animate-sparkle-1,
+  .animate-sparkle-2,
+  .animate-sparkle-3,
+  .animate-arrow-slide,
+  .animate-piggy-wiggle,
+  .animate-money-float,
+  .animate-person-bounce,
+  .animate-coin-drop,
+  .animate-card-stagger {
     animation-duration: 0.01ms;
   }
 }

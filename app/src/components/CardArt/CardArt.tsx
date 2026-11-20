@@ -3,6 +3,12 @@ import type { CreditCardDef } from '../../utils/finance'
 interface CardArtProps {
   card: CreditCardDef
   className?: string
+  /**
+   * 'full' mostra chip, contactless e rótulos (galeria e telas grandes).
+   * 'mini' mantém só o gradiente da cor + nome centralizado, legível em
+   * miniaturas de ~50-70px (sidebar e comparativo).
+   */
+  variant?: 'full' | 'mini'
 }
 
 /** Luminância relativa (WCAG) de uma cor hex, para escolher texto claro ou escuro. */
@@ -28,10 +34,39 @@ function prefersDarkText(hex: string): boolean {
  * Arte do cartão na cor cadastrada. O container define a largura e o
  * componente mantém a proporção real de um cartão (85,6 x 54 mm).
  */
-export function CardArt({ card, className = '' }: CardArtProps) {
+export function CardArt({ card, className = '', variant = 'full' }: CardArtProps) {
   const onLight = prefersDarkText(card.color)
   const text = onLight ? 'text-black/80' : 'text-white'
   const textSoft = onLight ? 'text-black/55' : 'text-white/60'
+
+  /* ── Mini: só gradiente + nome, legível em ~50-70px ───────────── */
+  if (variant === 'mini') {
+    return (
+      <div className={`@container ${className}`}>
+        <div
+          className="relative flex aspect-[1.586] w-full items-center justify-center overflow-hidden rounded-xl ring-1 ring-black/10"
+          style={{
+            background: `linear-gradient(135deg, ${card.color} 0%, ${card.color}dd 55%, ${card.color}aa 100%)`,
+            boxShadow: `0 6px 14px -8px ${card.color}cc`,
+          }}
+        >
+          {/* brilho sutil no canto superior */}
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background: 'radial-gradient(circle at 20% -25%, rgba(255,255,255,0.38), transparent 58%)',
+            }}
+          />
+          <span
+            className={`relative truncate px-[6cqw] font-semibold leading-[1.05] ${text}`}
+            style={{ fontSize: 'clamp(8px, 9cqw, 14px)' }}
+          >
+            {card.name}
+          </span>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className={`@container ${className}`}>

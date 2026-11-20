@@ -35,8 +35,11 @@ import { BankOverview } from './components/BankOverview/BankOverview'
 import { BankIncomeList } from './components/BankIncomeList/BankIncomeList'
 import { FixedPaymentCalendar } from './components/FixedPaymentCalendar/FixedPaymentCalendar'
 import { CreditCardList } from './components/CreditCardList/CreditCardList'
+import { SidebarCardsSummary } from './components/SidebarCardsSummary/SidebarCardsSummary'
+import { SidebarFinancialSummary } from './components/SidebarFinancialSummary/SidebarFinancialSummary'
+import { CardComparison } from './components/CardComparison/CardComparison'
 import { HouseholdManager } from './components/HouseholdManager/HouseholdManager'
-import { getBankSummary, DEFAULT_CARDS, type DashboardBlockId } from './utils/finance'
+import { getBankSummary, getFixedExpensesTotal, DEFAULT_CARDS, type DashboardBlockId } from './utils/finance'
 
 export default function App() {
   const { user, loading, signOut } = useAuth()
@@ -52,7 +55,10 @@ export default function App() {
   const [isHouseholdOpen, setIsHouseholdOpen] = useState(false)
   const [isProfileOpen, setIsProfileOpen] = useState(false)
   const [activeView, setActiveView] = useState<'overview' | 'fixed' | 'cards' | 'banks'>('overview')
-  const [selectedCardId, setSelectedCardId] = useState<string | null>(null)
+  const [selectedCardIds, setSelectedCardIds] = useState<string[]>([])
+  // Modo do painel de cartões: 'gallery' | 'compare' | 'detail'
+  // (detail = CardDashboard de 1 cartão; compare = CardComparison de 2+)
+  const [cardsPanelMode, setCardsPanelMode] = useState<'gallery' | 'compare' | 'detail'>('gallery')
   const [focusedBlock, setFocusedBlock] = useState<DashboardBlockId | null>(null)
   const [isNavOpen, setIsNavOpen] = useState(false)
   const [householdId, setHouseholdId] = useState<string | null>(null)
@@ -272,7 +278,9 @@ export default function App() {
               <path d="M4 6h16M4 12h16M4 18h16" />
             </svg>
           </button>
-          <span className="text-sm font-semibold text-text-primary">Home Finance</span>
+          <span key={`mobile-title-${activeScope}`} className="text-sm font-semibold text-text-primary animate-scope-title-fade">
+            {activeScope === 'house' ? 'Home Finance' : 'Personal Finance'}
+          </span>
                   </header>
 
         {isNavOpen && (
@@ -303,8 +311,18 @@ export default function App() {
                 <path d="M6 6l12 12M18 6L6 18" />
               </svg>
             </button>
-{/* Ilustração Narrativa - Família chegando em casa */}
-              <div className="mb-2 relative w-[72px] h-[72px] flex items-center justify-center">
+{/* Ilustração Narrativa - troca com o escopo (Casa / Pessoal) */}
+              <div
+                key={`illu-${activeScope}`}
+                className={`mb-2 relative w-[72px] h-[72px] flex items-center justify-center ${
+                  scopeTransition === 'house-to-personal'
+                    ? 'animate-scope-illu-enter-right'
+                    : scopeTransition === 'personal-to-house'
+                      ? 'animate-scope-illu-enter-left'
+                      : ''
+                }`}
+              >
+                {activeScope === 'house' ? (
                 <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-lg" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                   {/* Base/Gramado Suave */}
 	                  <ellipse cx="50" cy="88" rx="42" ry="6" fill="#d1fae5" />
@@ -367,12 +385,90 @@ export default function App() {
 	                    <circle cx="29" cy="80" r="2" fill="#f59e0b" />
                   </g>
                 </svg>
+                ) : (
+                <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-lg animate-personal-pop" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                  {/* Base/Chão Suave */}
+                  <ellipse cx="50" cy="88" rx="42" ry="6" fill="#dbeafe" />
+
+                  {/* Boneco segurando dinheiro */}
+                  <g className="animate-person-bounce" style={{ transformOrigin: '35px 65px' }}>
+                    {/* Cabelo */}
+                    <path d="M26 36 Q28 26 35 25 Q42 26 44 36 L44 38 Q42 30 35 29 Q28 30 26 38 Z" fill="#3d2b1f" />
+                    {/* Cabeça (pele) */}
+                    <circle cx="35" cy="38" r="9" fill="#d4a574" />
+                    {/* Sorriso */}
+                    <path d="M31 42 Q35 46 39 42" stroke="#8b5e3c" strokeWidth="1.5" strokeLinecap="round" fill="none" />
+                    {/* Olhos */}
+                    <circle cx="32" cy="36" r="1.3" fill="#1e293b" />
+                    <circle cx="38" cy="36" r="1.3" fill="#1e293b" />
+                    <circle cx="32.4" cy="35.6" r="0.4" fill="#fff" />
+                    <circle cx="38.4" cy="35.6" r="0.4" fill="#fff" />
+                    {/* Corpo / Camisa azul */}
+                    <rect x="27" y="49" width="16" height="22" rx="7" fill="#3b82f6" />
+                    {/* Braço esquerdo (pele, segurando nota) */}
+                    <path d="M27 55 L16 50" stroke="#d4a574" strokeWidth="3.5" strokeLinecap="round" />
+                    {/* Nota de dinheiro na mão */}
+                    <rect x="8" y="44" width="12" height="8" rx="1.5" fill="#34d399" />
+                    <text x="14" y="50" textAnchor="middle" fontSize="5" fill="#fff" fontWeight="bold">$</text>
+                    {/* Braço direito (pele, apontando pro cofre) */}
+                    <path d="M43 55 L54 58" stroke="#d4a574" strokeWidth="3.5" strokeLinecap="round" />
+                    {/* Pernas / Calça */}
+                    <rect x="30" y="69" width="4" height="12" rx="2" fill="#1e3a5f" />
+                    <rect x="37" y="69" width="4" height="12" rx="2" fill="#1e3a5f" />
+                  </g>
+
+                  {/* Porquinho-cofre VERDE */}
+                  <g className="animate-piggy-wiggle" style={{ transformOrigin: '72px 76px' }}>
+                    {/* Corpo */}
+                    <ellipse cx="72" cy="76" rx="14" ry="10" fill="#34d399" />
+                    {/* Orelhas */}
+                    <path d="M64 68 L66 62 L69 67 Z" fill="#047857" />
+                    <path d="M76 67 L79 62 L81 68 Z" fill="#047857" />
+                    {/* Focinho */}
+                    <ellipse cx="62" cy="76" rx="4" ry="3" fill="#047857" />
+                    <circle cx="60.5" cy="75.5" r="0.8" fill="#065f46" />
+                    <circle cx="63.5" cy="75.5" r="0.8" fill="#065f46" />
+                    {/* Olho */}
+                    <circle cx="67" cy="72" r="1.5" fill="#1e293b" />
+                    <circle cx="67.5" cy="71.5" r="0.5" fill="#fff" />
+                    {/* Fenda da moeda */}
+                    <rect x="69" y="66" width="8" height="2.5" rx="1.25" fill="#065f46" />
+                    {/* Perninhas */}
+                    <rect x="64" y="84" width="3.5" height="4" rx="1.5" fill="#047857" />
+                    <rect x="76" y="84" width="3.5" height="4" rx="1.5" fill="#047857" />
+                    {/* Rabinho enrolado */}
+                    <path d="M86 74 Q89 72 88 76 Q87 79 85 78" stroke="#047857" strokeWidth="2" strokeLinecap="round" fill="none" />
+                  </g>
+
+                  {/* Moeda caindo no cofre */}
+                  <g className="animate-coin-drop">
+                    <circle cx="73" cy="58" r="4" fill="#fbbf24" />
+                    <text x="73" y="60.5" textAnchor="middle" fontSize="4.5" fill="#92400e" fontWeight="bold">$</text>
+                  </g>
+
+                  {/* Segunda moeda flutuando */}
+                  <circle cx="58" cy="52" r="3" fill="#fcd34d" className="animate-money-float" />
+
+                  {/* Sparkles ao redor do dinheiro */}
+                  <g className="animate-sparkle-1">
+                    <path d="M20 42 L20 36 M17 39 L23 39" stroke="#fbbf24" strokeWidth="1.5" strokeLinecap="round" />
+                  </g>
+                  <g className="animate-sparkle-2">
+                    <path d="M82 62 L82 56 M79 59 L85 59" stroke="#fbbf24" strokeWidth="1.5" strokeLinecap="round" />
+                  </g>
+                  <g className="animate-sparkle-3">
+                    <path d="M50 30 L50 24 M47 27 L53 27" stroke="#fcd34d" strokeWidth="1.5" strokeLinecap="round" />
+                  </g>
+                </svg>
+                )}
               </div>
             
-            <h1 className="font-display text-xl font-semibold leading-none tracking-tight text-text-primary">
-              Home Finance
+            <h1 key={`sidebar-title-${activeScope}`} className="font-display text-xl font-semibold leading-none tracking-tight text-text-primary animate-scope-title-fade">
+              {activeScope === 'house' ? 'Home Finance' : 'Personal Finance'}
             </h1>
-            <p className="mt-1 text-xs leading-snug text-text-tertiary">Controle Financeiro Doméstico</p>
+            <p key={`sidebar-subtitle-${activeScope}`} className="mt-1 text-xs leading-snug text-text-tertiary animate-scope-title-fade">
+              {activeScope === 'house' ? 'Controle Financeiro Doméstico' : 'Suas Finanças Pessoais'}
+            </p>
 
             <button
               onClick={() => { void signOut() }}
@@ -430,11 +526,8 @@ export default function App() {
                 onClick={() => {
                   setActiveView(tab.id);
                   setIsNavOpen(false);
-                  if (tab.id === 'cards' && (cards?.length ?? 0) > 0) {
-                    setSelectedCardId(cards[0].id);
-                  } else {
-                    setSelectedCardId(null);
-                  }
+                  setSelectedCardIds([]); // Aba Cartões sempre abre na galeria
+                  setCardsPanelMode('gallery');
                 }}
                 className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-md text-[13px] font-medium transition-all ${
                   activeView === tab.id
@@ -461,30 +554,58 @@ export default function App() {
                   : ''
             }`}
           >
-{activeView === 'cards' && (
-              <CreditCardList
-                cards={cardSummaries}
-                activeCardId={selectedCardId}
-                onSelect={(id) => {
-                  setSelectedCardId(id)
-                  setFilter('cardId', id ?? 'all')
-                }}
-                onShowAll={() => {
-                  setSelectedCardId(null)
-                  setFilter('cardId', 'all')
-                }}
-              />
-            )}
-
-
             {/* Visão de Despesas Fixas */}
             {activeView === 'fixed' && (
               <FixedPaymentCalendar />
             )}
 
+            {/* Aba Cartões: painel compacto na sidebar (galeria fica na área principal) */}
+            {activeView === 'cards' && (
+              <SidebarCardsSummary
+                cards={cardSummaries}
+                selectedCardIds={selectedCardIds}
+                onToggle={(id) => {
+                  setSelectedCardIds((prev) =>
+                    prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                  )
+                  setCardsPanelMode('gallery')
+                  setIsNavOpen(false)
+                }}
+                onOpenCard={(id) => {
+                  setSelectedCardIds([id])
+                  setCardsPanelMode('detail')
+                  setFilter('cardId', id)
+                  setIsNavOpen(false)
+                }}
+                onCompare={() => {
+                  if (selectedCardIds.length >= 2) setCardsPanelMode('compare')
+                  setIsNavOpen(false)
+                }}
+                onShowGallery={() => {
+                  setSelectedCardIds([])
+                  setCardsPanelMode('gallery')
+                  setFilter('cardId', 'all')
+                  setIsNavOpen(false)
+                }}
+                onManage={() => setIsCardManagerOpen(true)}
+              />
+            )}
+
             {/* Visão Geral (filtro padrão) */}
             {activeView === 'overview' && (
               <>
+                {/* Resumo do mês: saldo, fixas, cartões + sobra */}
+                <SidebarFinancialSummary
+                  fixedTotal={getFixedExpensesTotal(expenses, new Date())}
+                  fixedCount={expenses.filter((e) => e.isRecurring && e.type !== 'income').length}
+                  cardsTotal={cardSummaries.reduce((s, c) => s + c.totalSpent, 0)}
+                  cardsCount={cardSummaries.length}
+                  bankBalance={bankSummaries.reduce((s, b) => s + b.balance, 0)}
+                  variableTotal={expenses
+                    .filter((e) => e.type !== 'income' && !e.isRecurring && e.cardId === 'cash')
+                    .reduce((s, e) => s + e.amount, 0)}
+                />
+
                 {/* Bancos: divisão das receitas — só na Visão Geral */}
                 <BankIncomeList
                   banks={banks}
@@ -582,13 +703,67 @@ export default function App() {
                   : ''
             }`}
           >
-          {/* Renderização Condicional: Dashboard do Cartão, Despesas Fixas ou Visão Geral */}
-          {selectedCardId ? (
+          {/* Renderização Condicional: Galeria / Comparativo / Dashboard do Cartão, Despesas Fixas ou Visão Geral */}
+          {activeView === 'cards' ? (
+            cardsPanelMode === 'compare' && selectedCardIds.length >= 2 ? (
+              <div className="max-w-5xl mx-auto px-4 py-6 sm:px-10 sm:py-8">
+                <CardComparison
+                  summaries={cardSummaries.filter((c) => selectedCardIds.includes(c.id))}
+                  onBack={() => {
+                    setCardsPanelMode('gallery')
+                    setSelectedCardIds([])
+                  }}
+                />
+              </div>
+            ) : cardsPanelMode === 'detail' && selectedCardIds.length === 1 ? (
+              <div className="max-w-5xl mx-auto px-4 py-6 sm:px-10 sm:py-8">
+                <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-pulse text-accent text-sm font-medium">Carregando dashboard...</div></div>}>
+                  <CardDashboard
+                    card={cards?.find(c => c.id === selectedCardIds[0]) ?? DEFAULT_CARDS[0]}
+                    onBack={() => {
+                      setCardsPanelMode('gallery')
+                      setSelectedCardIds([])
+                    }}
+                  />
+                </Suspense>
+              </div>
+            ) : (
+              <div className="max-w-5xl xl:max-w-7xl mx-auto px-4 py-6 sm:px-10 sm:py-8">
+                <CreditCardList
+                  cards={cardSummaries}
+                  selectedCardIds={selectedCardIds}
+                  onToggle={(id) => {
+                    setSelectedCardIds((prev) =>
+                      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+                    )
+                    setCardsPanelMode('gallery')
+                  }}
+                  onOpenCard={(id) => {
+                    setSelectedCardIds([id])
+                    setCardsPanelMode('detail')
+                    setFilter('cardId', id)
+                  }}
+                  onCompare={() => {
+                    if (selectedCardIds.length >= 2) setCardsPanelMode('compare')
+                  }}
+                  onShowAll={() => {
+                    setSelectedCardIds([])
+                    setCardsPanelMode('gallery')
+                    setFilter('cardId', 'all')
+                  }}
+                  onManage={() => setIsCardManagerOpen(true)}
+                />
+              </div>
+            )
+          ) : cardsPanelMode === 'detail' && selectedCardIds.length === 1 ? (
             <div className="max-w-5xl mx-auto px-4 py-6 sm:px-10 sm:py-8">
               <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-pulse text-accent text-sm font-medium">Carregando dashboard...</div></div>}>
                 <CardDashboard
-                  card={cards?.find(c => c.id === selectedCardId) ?? DEFAULT_CARDS[0]}
-                  onBack={() => setSelectedCardId(null)}
+                  card={cards?.find(c => c.id === selectedCardIds[0]) ?? DEFAULT_CARDS[0]}
+                  onBack={() => {
+                    setCardsPanelMode('gallery')
+                    setSelectedCardIds([])
+                  }}
                 />
               </Suspense>
             </div>

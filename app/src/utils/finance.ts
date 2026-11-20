@@ -566,7 +566,11 @@ export function getBankSummary(banks: Bank[], expenses: Expense[], month: string
     allMonths || isEqual(startOfMonth(new Date(e.date)), new Date(`${month}-01T00:00:00`))
 
   const incomes = expenses.filter((e) => e.type === 'income' && inMonth(e))
-  const debits = expenses.filter((e) => e.type === 'expense' && e.cardId === 'cash' && inMonth(e))
+  // Despesa fixa não paga não debita saldo — o compromisso aparece como projeção;
+  // ela só debita quando é paga (com a conta escolhida no fluxo de pagamento).
+  const debits = expenses.filter(
+    (e) => e.type === 'expense' && e.cardId === 'cash' && (!e.isRecurring || e.isPaid) && inMonth(e)
+  )
 
   const total = incomes.reduce((sum, e) => sum + e.amount, 0)
   const balanceOf = (bankId?: string) =>

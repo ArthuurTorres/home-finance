@@ -501,6 +501,48 @@ describe('getBankSummary', () => {
 		expect(nubank?.balance).toBe(300000)
 	})
 
+	it('despesa fixa NÃO paga não debita o saldo (fica só como projeção)', () => {
+		const fixaNaoPaga: Expense = {
+			...base,
+			id: '550e8400-e29b-41d4-a716-446655440208',
+			description: 'Aluguel fixo',
+			date: '2026-01-10T00:00:00Z',
+			amount: 128100,
+			type: 'expense',
+			category: 'Moradia',
+			isRecurring: true,
+			isPaid: false,
+			// fixas nascem com cardId 'cash' e sem banco escolhido
+			cardId: 'cash',
+		}
+		const result = getBankSummary(banks, [...incomes, fixaNaoPaga], '2026-01')
+		const nubank = result.find((r) => r.bank.id === 'nubank')
+		const noBank = result.find((r) => r.bank.id === 'no-bank')
+		// 800000 (salário) − 500000 (aluguel jan) = 300000; a fixa não paga NÃO debita
+		expect(nubank?.balance).toBe(300000)
+		expect(noBank?.balance ?? 0).toBe(0)
+	})
+
+	it('despesa fixa PAGA debita a conta escolhida na hora do pagamento', () => {
+		const fixaPaga: Expense = {
+			...base,
+			id: '550e8400-e29b-41d4-a716-446655440209',
+			description: 'Aluguel fixo pago',
+			date: '2026-01-10T00:00:00Z',
+			amount: 128100,
+			type: 'expense',
+			category: 'Moradia',
+			isRecurring: true,
+			isPaid: true,
+			cardId: 'cash',
+			bankId: 'nubank',
+		}
+		const result = getBankSummary(banks, [...incomes, fixaPaga], '2026-01')
+		const nubank = result.find((r) => r.bank.id === 'nubank')
+		// 800000 − 500000 (aluguel jan) − 128100 (fixa paga) = 171900
+		expect(nubank?.balance).toBe(171900)
+	})
+
 	it('cartão não é aceito como cardId nesta checagem? não: só "cash" debita', () => {
 		const result = getBankSummary(banks, incomes, '2026-02')
 		const nubank = result.find((r) => r.bank.id === 'nubank')

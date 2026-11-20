@@ -76,16 +76,27 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
   }
 
   const [form, setForm] = useState<FormState>({ ...INITIAL_FORM, scope: activeScope })
-  const [tagInput, setTagInput] = useState('')
   const [touched, setTouched] = useState({ description: false, amount: false, bank: false, category: false, date: false })
   const [saving, setSaving] = useState(false)
   const amountRef = useRef<HTMLInputElement>(null)
+
+  /**
+   * Passo 1 do fluxo: o que registrar?
+   * 'variable' → despesa única | 'fixed' → despesa recorrente | 'income' → receita
+   * null = tela de escolha. Editar uma transação pula direto pro form.
+   */
+  const [kind, setKind] = useState<'variable' | 'fixed' | 'income' | null>(
+    editingId ? (expenses.find((e) => e.id === editingId)?.isRecurring ? 'fixed' : expenses.find((e) => e.id === editingId)?.type === 'income' ? 'income' : 'variable') : null
+  )
 
   // Preenche formulário quando editingId muda na store
   useEffect(() => {
     if (editingId) {
       const expense = expenses.find((e) => e.id === editingId)
       if (expense) {
+        setKind(
+          expense.type === 'income' ? 'income' : expense.isRecurring ? 'fixed' : 'variable'
+        )
         setForm({
           description: expense.description,
           date: expense.date,
@@ -213,6 +224,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
       cardId: (filters.cardId !== 'all' ? filters.cardId : form.cardId) || (cards[0]?.id ?? ''),
     })
     setTouched({ description: false, amount: false, bank: false, category: false, date: false })
+    setKind(null) // volta ao passo de escolha para o próximo lançamento
     setSaving(false)
     onSuccess?.()
     if (!editingId) amountRef.current?.focus()
@@ -243,21 +255,23 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
     }))
   }
 
-  function handleTagKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if ((e.key === 'Enter' || e.key === ',') && tagInput.trim()) {
-      e.preventDefault()
-      const tag = tagInput.trim().replace(/,$/, '').toLowerCase()
-      if (tag && !form.tags.includes(tag)) {
-        setForm((f) => ({ ...f, tags: [...f.tags, tag] }))
-      }
-      setTagInput('')
-    } else if (e.key === 'Backspace' && !tagInput && form.tags.length > 0) {
-      setForm((f) => ({ ...f, tags: f.tags.slice(0, -1) }))
+  /**
+   * Escolha do passo 1. Aplica o tipo no form antes de mostrar os campos.
+   * Fixa: entra já marcada, pagando por conta (nunca cartão).
+   */
+  function chooseKind(next: 'variable' | 'fixed' | 'income') {
+    setKind(next)
+    if (next === 'fixed') {
+      setForm((f) => ({
+        ...f,
+        type: 'expense' as const,
+        isRecurring: true,
+        cardId: 'cash' as CardId,
+        installments: 1,
+      }))
+    } else {
+      changeType(next === 'income' ? 'income' : 'expense')
     }
-  }
-
-  function removeTag(tag: string) {
-    setForm((f) => ({ ...f, tags: f.tags.filter((t) => t !== tag) }))
   }
 
   const isIncome = form.type === 'income'
@@ -360,42 +374,106 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
     </div>
   )
 
+  /* ── Passo 1: tela de escolha do tipo ──────────────────────────────── */
+  if (kind === null && !editingId) {
+    const choices: Array<{
+      value: 'variable' | 'fixed' | 'income'
+      title: string
+      subtitle: string
+      icon: React.ReactNode
+      iconWrap: string
+      hoverBorder: string
+    }> = [
+      {
+        value: 'variable',
+        title: 'Despesa variável',
+        subtitle: 'Compra única, à vista ou parcelada',
+        icon: (
+          <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+          </svg>
+        ),
+        iconWrap: 'bg-accent/10 text-accent',
+        hoverBorder: 'hover:border-accent/50',
+      },
+      {
+        value: 'fixed',
+        title: 'Despesa fixa',
+        subtitle: 'Conta que repete todo mês',
+        icon: (
+          <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+        ),
+        iconWrap: 'bg-warning/10 text-warning',
+        hoverBorder: 'hover:border-warning/50',
+      },
+      {
+        value: 'income',
+        title: 'Receita',
+        subtitle: 'Dinheiro que entra',
+        icon: (
+          <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 19V5m0 14l-7-7m7 7l7-7" />
+          </svg>
+        ),
+        iconWrap: 'bg-success/10 text-success',
+        hoverBorder: 'hover:border-success/50',
+      },
+    ]
+
+    return (
+      <div className="animate-fade-in space-y-5 py-2" role="group" aria-label="Escolha o tipo de lançamento">
+        <div className="text-center">
+          <h3 className="text-lg font-semibold tracking-tight text-text-primary">
+            O que você quer registrar?
+          </h3>
+          <p className="mt-1 text-[13px] text-text-tertiary">
+            Escolha para começar — dá para trocar depois.
+          </p>
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          {choices.map((choice, i) => (
+            <button
+              key={choice.value}
+              type="button"
+              onClick={() => chooseKind(choice.value)}
+              className={`animate-card-stagger group flex flex-col items-center gap-2.5 rounded-2xl border border-border bg-surface px-3 py-5 text-center transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none ${choice.hoverBorder}`}
+              style={{ animationDelay: `${i * 70}ms` }}
+              aria-label={choice.title}
+            >
+              <span className={`flex h-12 w-12 items-center justify-center rounded-xl transition-transform duration-200 group-hover:scale-105 ${choice.iconWrap}`}>
+                {choice.icon}
+              </span>
+              <span className="text-[14px] font-semibold tracking-tight text-text-primary">
+                {choice.title}
+              </span>
+              <span className="text-[11.5px] leading-snug text-text-tertiary">
+                {choice.subtitle}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      {/* Tipo */}
+      {/* Tipo — chip compacto da escolha do passo 1 (novo lançamento) */}
       {!editingId ? (
-        <div className="grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl bg-surface-muted border border-border">
+        <div className="flex items-center justify-between rounded-xl border border-border bg-surface-muted/60 px-3 py-2">
+          <span className={`inline-flex items-center gap-1.5 text-[13px] font-semibold ${isIncome ? 'text-success' : isFixedExpense ? 'text-warning' : 'text-accent'}`}>
+            <span className={`h-2 w-2 rounded-full ${isIncome ? 'bg-success' : isFixedExpense ? 'bg-warning' : 'bg-accent'}`} aria-hidden="true" />
+            {isIncome ? 'Receita' : isFixedExpense ? 'Despesa fixa' : 'Despesa variável'}
+          </span>
           <button
             type="button"
-            onClick={() => changeType('expense')}
-            aria-pressed={!isIncome}
-            className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all ${
-              !isIncome
-                ? 'bg-surface text-danger shadow-sm ring-1 ring-border'
-                : 'text-text-tertiary hover:text-text-secondary'
-            }`}
+            onClick={() => setKind(null)}
+            className="rounded-md px-2 py-1 text-[12px] font-medium text-text-tertiary transition-colors hover:text-accent focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
           >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <circle cx="12" cy="12" r="9" />
-              <path strokeLinecap="round" d="M8 12h8" />
-            </svg>
-            Despesa
-          </button>
-          <button
-            type="button"
-            onClick={() => changeType('income')}
-            aria-pressed={isIncome}
-            className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all ${
-              isIncome
-                ? 'bg-surface text-success shadow-sm ring-1 ring-border'
-                : 'text-text-tertiary hover:text-text-secondary'
-            }`}
-          >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <circle cx="12" cy="12" r="9" />
-              <path strokeLinecap="round" d="M12 8v8M8 12h8" />
-            </svg>
-            Receita
+            trocar
           </button>
         </div>
       ) : (
@@ -553,49 +631,57 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
       {/* --- Campos exclusivos de despesa --- */}
       {!isIncome && (
         <>
-          {/* Método de Pagamento */}
-          <div>
-            <label className={labelClass}>Forma de pagamento</label>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setForm((f) => ({ ...f, cardId: 'cash' as CardId }))}
-                className={`w-24 h-14 rounded-xl border-2 flex flex-col items-center justify-center gap-1 transition-all duration-200 ${
-                  form.cardId === 'cash'
-                    ? 'border-accent bg-accent/10 shadow-sm'
-                    : 'border-border bg-surface-muted hover:border-text-tertiary/30'
-                }`}
-                aria-label="Selecionar Dinheiro, PIX ou Débito"
-                aria-pressed={form.cardId === 'cash'}
-              >
-                <svg className={`w-5 h-5 ${form.cardId === 'cash' ? 'text-accent' : 'text-text-tertiary'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
-                </svg>
-                <span className={`text-[9px] font-bold uppercase tracking-tight leading-none ${form.cardId === 'cash' ? 'text-accent' : 'text-text-tertiary'}`}>
-                  Dinheiro/PIX
-                </span>
-              </button>
+          {/* Método de Pagamento — despesa fixa não tem forma de pagamento:
+              a conta é escolhida na hora de marcar como paga */}
+          {!isFixedExpense ? (
+            <div>
+              <label className={labelClass}>Forma de pagamento</label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, cardId: 'cash' as CardId }))}
+                  className={`w-24 h-14 rounded-xl border-2 flex flex-col items-center justify-center gap-1 transition-all duration-200 ${
+                    form.cardId === 'cash'
+                      ? 'border-accent bg-accent/10 shadow-sm'
+                      : 'border-border bg-surface-muted hover:border-text-tertiary/30'
+                  }`}
+                  aria-label="Selecionar Dinheiro, PIX ou Débito"
+                  aria-pressed={form.cardId === 'cash'}
+                >
+                  <svg className={`w-5 h-5 ${form.cardId === 'cash' ? 'text-accent' : 'text-text-tertiary'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                  </svg>
+                  <span className={`text-[9px] font-bold uppercase tracking-tight leading-none ${form.cardId === 'cash' ? 'text-accent' : 'text-text-tertiary'}`}>
+                    Dinheiro/PIX
+                  </span>
+                </button>
 
-              {cards.map((card) => (
-                <CreditCard
-                  key={card.id}
-                  id={card.id}
-                  name={card.name}
-                  color={card.color}
-                  isSelected={form.cardId === card.id}
-                  onSelect={(id) => setForm((f) => ({ ...f, cardId: id as CardId }))}
-                />
-              ))}
+                {cards.map((card) => (
+                  <CreditCard
+                    key={card.id}
+                    id={card.id}
+                    name={card.name}
+                    color={card.color}
+                    isSelected={form.cardId === card.id}
+                    onSelect={(id) => setForm((f) => ({ ...f, cardId: id as CardId }))}
+                  />
+                ))}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex items-start gap-2.5 rounded-xl border border-dashed border-warning/30 bg-warning/[0.06] px-4 py-3">
+              <svg className="mt-0.5 h-4 w-4 shrink-0 text-warning" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <p className="text-xs leading-relaxed text-text-secondary">
+                <span className="font-semibold text-warning">Despesa fixa não tem forma de pagamento aqui.</span>{' '}
+                A conta de pagamento é escolhida quando você marcar como paga.
+              </p>
+            </div>
+          )}
 
           {/* Conta de origem: só quando o dinheiro sai da conta (dinheiro/PIX) */}
           {bankNeeded && bankField}
-          {isFixedExpense && isCashPayment && (
-            <p className="rounded-xl border border-dashed border-border bg-surface-muted px-4 py-3 text-xs text-text-secondary">
-              Despesa fixa não precisa de banco agora — você escolhe a conta na hora de pagar.
-            </p>
-          )}
 
           {isCreditCard && (
             <div>
@@ -712,40 +798,6 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
                 </button>
               ))}
             </div>
-          </div>
-
-          {/* Tags customizáveis */}
-          <div>
-            <label className={labelClass}>
-              Tags{' '}
-              <span className="font-normal normal-case tracking-normal text-text-tertiary">(opcional)</span>
-            </label>
-            <div className="flex flex-wrap gap-1.5 min-h-[44px] p-2 rounded-xl border border-border bg-surface focus-within:ring-2 focus-within:ring-accent/60 focus-within:border-accent transition-all">
-              {form.tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-accent/15 text-accent text-xs font-medium"
-                >
-                  {tag}
-                  <button
-                    type="button"
-                    onClick={() => removeTag(tag)}
-                    className="text-accent/60 hover:text-accent leading-none"
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-              <input
-                type="text"
-                value={tagInput}
-                onChange={(e) => setTagInput(e.target.value)}
-                onKeyDown={handleTagKeyDown}
-                placeholder={form.tags.length === 0 ? 'adicionar tag + Enter' : ''}
-                className="flex-1 min-w-[120px] bg-transparent outline-none text-sm text-text-primary placeholder-text-tertiary"
-              />
-            </div>
-            <p className="mt-1 text-xs text-text-tertiary">Enter ou vírgula para adicionar · Backspace para remover</p>
           </div>
         </>
       )}
