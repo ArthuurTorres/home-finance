@@ -104,8 +104,18 @@ describe('LoginScreen — recepção de convite', () => {
       expect(screen.getByText('Entre em Residência Vila Nova')).toBeTruthy()
     })
 
+    // Passo 1 do cadastro: escolher o nome primeiro
     fireEvent.change(screen.getByLabelText('Seu nome'), { target: { value: 'Ana' } })
-    fireEvent.change(screen.getByLabelText('Crie uma senha'), { target: { value: 'segredo123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+
+    // Passo 2 do cadastro: criar a senha sem perder foco
+    await waitFor(() => {
+      expect(screen.getByText('Olá, Ana!')).toBeTruthy()
+      expect(screen.getByLabelText('Crie uma senha')).toBeTruthy()
+    })
+    const pwInput = screen.getByLabelText('Crie uma senha')
+    fireEvent.change(pwInput, { target: { value: 'segredo123' } })
+    expect(document.activeElement).toBe(pwInput)
     fireEvent.click(screen.getByRole('button', { name: 'Criar conta e entrar na casa' }))
 
     await waitFor(() => {
@@ -199,5 +209,27 @@ describe('LoginScreen — recepção de convite', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('E-mail ou senha incorretos')
     })
+  })
+
+  it('permite ir direto para criar conta com senha mesmo quando o envio de e-mail atinge rate limit', async () => {
+    sendValidationMock.mockResolvedValueOnce({
+      error: new Error('Email rate limit exceeded'),
+    })
+
+    render(<LoginScreen />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+    fireEvent.change(screen.getByLabelText('E-mail ou telefone'), {
+      target: { value: 'bloqueado@exemplo.com' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Muitos envios seguidos')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Criar conta com senha' }))
+
+    expect(screen.getByLabelText('Seu nome')).toBeTruthy()
   })
 })

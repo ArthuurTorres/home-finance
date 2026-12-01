@@ -9,7 +9,7 @@ import {
   type PendingInvite,
 } from '../../lib/invite';
 
-type Step = 'welcome' | 'email' | 'password' | 'verify' | 'signup';
+type Step = 'welcome' | 'email' | 'password' | 'verify' | 'signup' | 'signup-password';
 
 export function LoginScreen() {
   const { signInWithEmail, signUpWithEmail, sendEmailValidation, verifyEmailCode } = useAuth();
@@ -25,6 +25,13 @@ export function LoginScreen() {
   const [memberCount, setMemberCount] = useState<number | null>(null);
 
   const boxRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (step !== 'welcome' && !loading) {
+      inputRef.current?.focus();
+    }
+  }, [step, loading]);
 
   useEffect(() => {
     if (!invite?.code) return;
@@ -44,7 +51,7 @@ export function LoginScreen() {
     const v = e.target.value;
     setVal(v);
     if (step === 'email') setEmail(v);
-    else if (step === 'password') setPassword(v);
+    else if (step === 'password' || step === 'signup-password') setPassword(v);
     else if (step === 'signup') setDisplayName(v);
   };
 
@@ -142,6 +149,17 @@ export function LoginScreen() {
     setLoading(false);
   };
 
+  const submitSignupName = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = displayName.trim();
+    if (!trimmed) return;
+    setError(null);
+    setInfoMessage(null);
+    setDisplayName(trimmed);
+    setVal(password);
+    setStep('signup-password');
+  };
+
   const submitSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -168,19 +186,21 @@ export function LoginScreen() {
   const houseName = invite?.houseName;
   const houseLabel = houseName ? `"${houseName}"` : 'esta residência';
 
-  const ph = {
+  const ph: Record<Exclude<Step, 'welcome'>, string> = {
     email: 'seu@email.com ou telefone',
     password: '••••••••',
     verify: 'Código de 6 dígitos do e-mail',
     signup: 'Como podemos te chamar?',
+    'signup-password': 'Crie uma senha (mín. 6 caracteres)',
   };
-  const ti = invite
+  const ti: Record<Step, string> = invite
     ? {
         welcome: houseName ? `Você foi convidado para ${houseName}` : 'Você foi convidado para uma casa',
         email: houseName ? `Entrar em ${houseName}` : 'Entrar na residência',
         password: 'Que bom te ver de volta',
         verify: 'Valide seu e-mail',
         signup: houseName ? `Entre em ${houseName}` : 'Entre na residência',
+        'signup-password': displayName.trim() ? `Olá, ${displayName.trim()}!` : 'Crie sua senha',
       }
     : {
         welcome: 'Bem-vindo à sua casa',
@@ -188,23 +208,26 @@ export function LoginScreen() {
         password: 'Que bom te ver de volta',
         verify: 'Valide seu e-mail',
         signup: 'Vamos montar sua casa',
+        'signup-password': displayName.trim() ? `Olá, ${displayName.trim()}!` : 'Crie sua senha',
       };
-  const sub = invite
+  const sub: Record<Step, string> = invite
     ? {
         welcome: 'Você vai fazer parte desta residência para organizar e acompanhar as finanças juntos.',
         email: `Informe seu e-mail para acessar ou criar sua conta em ${houseLabel}`,
         password: `Digite sua senha para entrar em ${houseLabel}`,
         verify: `Ao validar o e-mail, sua conta é criada automaticamente e você já entra em ${houseLabel}`,
-        signup: `Crie sua conta — você já entra direto como integrante de ${houseLabel}`,
+        signup: `Primeiro, escolha o nome que vai aparecer em ${houseLabel}`,
+        'signup-password': `Agora crie uma senha (mín. 6 caracteres) para entrar em ${houseLabel}`,
       }
     : {
         welcome: 'Sua vida financeira organizada em um só lugar',
         email: 'Digite seu e-mail ou número para começar',
         password: 'Agora, sua senha secreta',
         verify: 'Ao validar seu e-mail, sua conta é criada e conectada automaticamente',
-        signup: 'Crie sua conta em segundos',
+        signup: 'Primeiro, escolha como podemos te chamar',
+        'signup-password': 'Agora crie uma senha com pelo menos 6 caracteres',
       };
-  const tp = step === 'password' ? 'password' : 'text';
+  const tp = step === 'password' || step === 'signup-password' ? 'password' : 'text';
   const onSubmit =
     step === 'email'
       ? submitEmail
@@ -212,7 +235,9 @@ export function LoginScreen() {
         ? submitPw
         : step === 'verify'
           ? submitVerify
-          : submitSignup;
+          : step === 'signup'
+            ? submitSignupName
+            : submitSignup;
 
   return (
     <div ref={boxRef} className="min-h-screen flex items-center justify-center overflow-hidden relative bg-surface-muted">
@@ -411,7 +436,7 @@ export function LoginScreen() {
           </>
         )}
 
-        {/* Steps email/password/verify/signup: input + botão */}
+        {/* Steps email/password/verify/signup/signup-password: input + botão */}
         {step !== 'welcome' && (
           <form onSubmit={onSubmit} className="w-full max-w-[280px] space-y-3">
             <label htmlFor="loginInput" className="sr-only">
@@ -421,15 +446,16 @@ export function LoginScreen() {
                   ? 'Senha'
                   : step === 'verify'
                     ? 'Código de validação'
-                    : 'Seu nome'}
+                    : step === 'signup'
+                      ? 'Seu nome'
+                      : 'Crie uma senha'}
             </label>
             <input
               id="loginInput"
-              ref={(el) => {
-                if (el && !loading) el.focus();
-              }}
+              ref={inputRef}
               type={tp}
               required
+              minLength={step === 'signup-password' ? 6 : undefined}
               aria-required="true"
               aria-invalid={!!error}
               value={val}
@@ -439,11 +465,13 @@ export function LoginScreen() {
               autoComplete={
                 step === 'password'
                   ? 'current-password'
-                  : step === 'email'
-                    ? 'email'
-                    : step === 'verify'
-                      ? 'one-time-code'
-                      : 'name'
+                  : step === 'signup-password'
+                    ? 'new-password'
+                    : step === 'email'
+                      ? 'email'
+                      : step === 'verify'
+                        ? 'one-time-code'
+                        : 'name'
               }
               className={`w-full text-center text-base text-text-primary placeholder:text-text-tertiary bg-transparent border-0 border-b-2 border-border-strong focus:border-accent focus:ring-0 focus:outline-none pb-2 transition-colors ${
                 step === 'verify' ? 'tracking-[0.25em] font-mono' : ''
@@ -456,41 +484,18 @@ export function LoginScreen() {
               }}
             />
 
-            {step === 'signup' && (
-              <>
-                <label htmlFor="signupPasswordInput" className="sr-only">
-                  Crie uma senha
-                </label>
-                <input
-                  id="signupPasswordInput"
-                  type="password"
-                  required
-                  minLength={6}
-                  aria-required="true"
-                  aria-invalid={!!error}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Crie uma senha (mín. 6 caracteres)"
-                  autoComplete="new-password"
-                  className="w-full text-center text-base text-text-primary placeholder:text-text-tertiary bg-transparent border-0 border-b-2 border-border-strong focus:border-accent focus:ring-0 focus:outline-none pb-2 transition-colors"
-                  style={{
-                    background: 'transparent',
-                    boxShadow: 'none',
-                    WebkitAppearance: 'none',
-                    borderRadius: 0,
-                  }}
-                />
-              </>
-            )}
-
             <button
               type="submit"
-              disabled={loading || !val || (step === 'signup' && password.length < 6)}
+              disabled={
+                loading ||
+                !val.trim() ||
+                (step === 'signup-password' && password.length < 6)
+              }
               className="w-full py-3 rounded-full bg-accent text-white font-medium shadow-md shadow-accent/20 hover:bg-accent-hover active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed transition-all text-sm"
             >
               {loading
                 ? 'Carregando...'
-                : step === 'email'
+                : step === 'email' || step === 'signup'
                   ? 'Continuar'
                   : step === 'password'
                     ? invite
@@ -504,14 +509,37 @@ export function LoginScreen() {
             </button>
 
             {step === 'email' && (
-              <button
-                type="button"
-                disabled={loading || !email.trim()}
-                onClick={() => void startEmailValidation(email)}
-                className="w-full text-center text-xs text-text-secondary hover:text-accent disabled:opacity-40 transition-colors pt-1"
-              >
-                Não tem cadastro? Validar e-mail e criar conta automático
-              </button>
+              <div className="space-y-1.5 pt-1 text-center">
+                <button
+                  type="button"
+                  disabled={loading || !email.trim()}
+                  onClick={() => {
+                    setStep('signup');
+                    setVal('');
+                    setDisplayName('');
+                    setPassword('');
+                    setError(null);
+                    setInfoMessage(null);
+                  }}
+                  className="w-full text-center text-xs font-medium text-accent hover:text-accent-hover disabled:opacity-40 transition-colors"
+                >
+                  {invite ? 'Criar conta com senha nesta residência' : 'Criar conta com senha'}
+                </button>
+                <button
+                  type="button"
+                  disabled={loading || !email.trim()}
+                  onClick={() => {
+                    setStep('password');
+                    setVal('');
+                    setPassword('');
+                    setError(null);
+                    setInfoMessage(null);
+                  }}
+                  className="w-full text-center text-xs text-text-secondary hover:text-accent disabled:opacity-40 transition-colors"
+                >
+                  Já tenho senha — entrar com senha
+                </button>
+              </div>
             )}
 
             {step === 'password' && (
@@ -599,6 +627,13 @@ export function LoginScreen() {
           <button
             type="button"
             onClick={() => {
+              if (step === 'signup-password') {
+                setStep('signup');
+                setVal(displayName);
+                setError(null);
+                setInfoMessage(null);
+                return;
+              }
               setStep('welcome');
               setVal('');
               setPassword('');
