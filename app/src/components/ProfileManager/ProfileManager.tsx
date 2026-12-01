@@ -100,12 +100,12 @@ export function ProfileManager({ isOpen, onClose, onReplayTour }: ProfileManager
       if (cleanName) {
         await updateDisplayName(cleanName)
         await supabase.auth.updateUser({ data: { display_name: cleanName } }).catch(() => {})
-        await syncMyMemberProfile(undefined, {
-          name: cleanName,
-          color,
-          avatar,
-        })
       }
+      await syncMyMemberProfile(undefined, {
+        ...(cleanName ? { name: cleanName } : {}),
+        color,
+        avatar,
+      })
       setSaved(true)
       window.setTimeout(() => setSaved(false), 2000)
     } catch (e) {

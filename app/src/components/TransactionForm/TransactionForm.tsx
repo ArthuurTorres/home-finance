@@ -125,7 +125,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
         setForm({
           description: expense.description,
           date: expense.date,
-          amount: formatBRL(expense.amount).replace(/[^\d,]/g, ''),
+          amount: formatBRL(expense.amount).replace(/[^\d.,]/g, ''),
           dueDay: expense.dueDay,
           installments: expense.installments,
           category: expense.category,
@@ -161,44 +161,29 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
       setForm({ ...form, amount: '' })
       return
     }
-    // Normalização pt-BR: remove pontos de milhar e converte vírgula decimal para ponto
-    // Ex: "1.000,50" → "1000.50"; "1000" → "1000"; "1,5" → "1.5"
-    const cleaned = raw.replace(/[^\d.,]/g, '')
-    const hasComma = cleaned.includes(',')
-    const hasDot = cleaned.includes('.')
-    let normalized: string
-    if (hasComma && hasDot) {
-      // Ambos presentes: assume que o último é o separador decimal
-      const lastComma = cleaned.lastIndexOf(',')
-      const lastDot = cleaned.lastIndexOf('.')
-      if (lastComma > lastDot) {
-        // Vírgula é decimal (padrão BR): "1.000,50"
-        normalized = cleaned.replace(/\./g, '').replace(',', '.')
-      } else {
-        // Ponto é decimal (formato US): "1,000.50"
-        normalized = cleaned.replace(/,/g, '')
-      }
-    } else if (hasComma) {
-      // Apenas vírgula: sempre decimal em pt-BR
-      normalized = cleaned.replace(',', '.')
-    } else {
-      // Apenas ponto ou só dígitos
-      normalized = cleaned
-    }
-    if (!normalized || normalized === '.') {
+    // Em pt-BR o ponto (.) é separador de milhar (inclusive inserido pela própria máscara)
+    // e a vírgula (,) é o separador decimal. Tratar ponto como decimal fazia "1.000" virar R$ 1,00.
+    const cleaned = raw.replace(/[^\d.,]/g, '').replace(/\./g, '')
+    if (!cleaned || cleaned === ',') {
       setForm({ ...form, amount: '' })
       return
     }
+
+    const commaIdx = cleaned.indexOf(',')
+    const rawInt = commaIdx >= 0 ? cleaned.slice(0, commaIdx) : cleaned
+    const rawDec = commaIdx >= 0 ? cleaned.slice(commaIdx + 1).replace(/,/g, '').slice(0, 2) : undefined
+
+    const intDigits = rawInt.replace(/^0+(?=\d)/, '') || '0'
+    const normalized = rawDec !== undefined ? `${intDigits}.${rawDec}` : intDigits
     const num = parseFloat(normalized)
     if (isNaN(num) || num < 0) return
     // Limite de R$ 9.999.999,99
     if (num > 9999999.99) return
 
     // Máscara BRL em tempo real: agrupa milhares com ponto, mantém os decimais
-    // exatamente como digitados. Ex: "1500" → "1.500"; "1500,5" → "1.500,5"
-    const [intPart, decPart] = normalized.split('.')
-    const intFmt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-    setForm({ ...form, amount: decPart !== undefined ? `${intFmt},${decPart}` : intFmt })
+    // exatamente como digitados. Ex: "1000" → "1.000"; "10000" → "10.000"; "1500,5" → "1.500,5"
+    const intFmt = intDigits.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+    setForm({ ...form, amount: rawDec !== undefined ? `${intFmt},${rawDec}` : intFmt })
   }
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()

@@ -96,4 +96,32 @@ describe('TransactionForm — categorias por tipo, criação inline e remoção 
     expect(screen.getByText('Arthur')).toBeTruthy()
     expect(screen.getByText(/automático no Pessoal/i)).toBeTruthy()
   })
+
+  it('mantém 1.000 e 10.000 como milhares em pt-BR (sem virar R$ 1,00) e permite editar receita', () => {
+    useExpenseStore.setState({
+      categories: ['Salário'],
+      categoryTypes: { Salário: 'income' },
+      banks: [{ id: 'nubank', name: 'Nubank', color: '#8A05BE' }],
+      expenses: [],
+    })
+
+    render(<TransactionForm />)
+    fireEvent.click(screen.getByRole('button', { name: 'Receita' }))
+
+    const amountInput = screen.getByLabelText('Valor recebido') as HTMLInputElement
+    fireEvent.change(amountInput, { target: { value: '1.000' } })
+    expect(amountInput.value).toBe('1.000')
+
+    fireEvent.change(amountInput, { target: { value: '1.0000' } })
+    expect(amountInput.value).toBe('10.000')
+
+    fireEvent.change(amountInput, { target: { value: '1.000' } })
+    fireEvent.change(screen.getByLabelText('Descrição'), { target: { value: 'Freela' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Selecionar banco Nubank' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar Receita' }))
+
+    const saved = useExpenseStore.getState().expenses[0]
+    expect(saved.amount).toBe(100000)
+    expect(saved.type).toBe('income')
+  })
 })

@@ -50,6 +50,8 @@ export default function App() {
   const userId = user?.id
 
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const editingId = useExpenseStore((s) => s.editingId)
+  const setEditingId = useExpenseStore((s) => s.setEditingId)
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false)
   const [isCardManagerOpen, setIsCardManagerOpen] = useState(false)
   const [editingCardInModal, setEditingCardInModal] = useState<CreditCardDef | null>(null)
@@ -789,16 +791,28 @@ export default function App() {
               Registrar Transação
             </button>
             
-            {/* Configurações da conta e da casa (sem duplicar Cartões/Bancos das abas) */}
+            {/* Configurações da conta e da casa (no Pessoal não há Membros; edita-se o próprio Avatar/Perfil usado na Casa) */}
             <div className="grid grid-cols-2 gap-1.5">
               {[
-                {
-                  key: 'members',
-                  label: 'Membros',
-                  hint: 'Gerenciar membros da casa',
-                  onClick: () => setIsMemberManagerOpen(true),
-                  path: 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z',
-                },
+                ...(activeScope === 'house'
+                  ? [
+                      {
+                        key: 'members',
+                        label: 'Membros',
+                        hint: 'Gerenciar membros da casa',
+                        onClick: () => setIsMemberManagerOpen(true),
+                        path: 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z',
+                      },
+                    ]
+                  : [
+                      {
+                        key: 'avatar',
+                        label: 'Meu Avatar',
+                        hint: 'Escolher seu avatar e cor (usado também na Casa)',
+                        onClick: () => setIsProfileOpen(true),
+                        path: 'M12 12a5 5 0 100-10 5 5 0 000 10zm0 2c-4.418 0-8 2.239-8 5v1h16v-1c0-2.761-3.582-5-8-5z',
+                      },
+                    ]),
                 {
                   key: 'categories',
                   label: 'Categorias',
@@ -1158,8 +1172,11 @@ export default function App() {
       {/* Modais Animados — Suspense local evita tela branca ao abrir qualquer modal */}
       <Suspense fallback={null}>
         <TransactionModal
-          isOpen={isModalOpen}
-          onClose={() => setIsModalOpen(false)}
+          isOpen={isModalOpen || editingId !== null}
+          onClose={() => {
+            setIsModalOpen(false)
+            setEditingId(null)
+          }}
         />
 
         <CategoryModal
@@ -1182,7 +1199,7 @@ export default function App() {
         />
 
         <MemberManager
-          isOpen={isMemberManagerOpen}
+          isOpen={isMemberManagerOpen && activeScope === 'house'}
           onClose={() => setIsMemberManagerOpen(false)}
         />
 

@@ -11,6 +11,7 @@ export function TransactionList() {
   const expenses = useExpenseStore((s) => s.expenses)
   const members = useExpenseStore((s) => s.members)
   const activeMemberId = useExpenseStore((s) => s.activeMemberId)
+  const activeScope = useExpenseStore((s) => s.activeScope)
   const cards = useExpenseStore((s) => s.cards)
   const banks = useExpenseStore((s) => s.banks)
   const filters = useExpenseStore((s) => s.filters)
@@ -117,8 +118,8 @@ export function TransactionList() {
           )}
         </div>
 
-        {/* Linha 2: Avatares dos membros */}
-        {members.length > 0 && (
+        {/* Linha 2: Avatares dos membros (apenas na Casa) */}
+        {activeScope === 'house' && members.length > 0 && (
 <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs text-nude-400 font-medium">Membro:</span>
             {members.map((m) => (

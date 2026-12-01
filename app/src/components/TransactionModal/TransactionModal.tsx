@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useId } from 'react'
+import { useExpenseStore } from '../../store/useExpenseStore'
 import { TransactionForm } from '../TransactionForm/TransactionForm'
 
 interface TransactionModalProps {
@@ -10,6 +11,7 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 export function TransactionModal({ isOpen, onClose }: TransactionModalProps) {
+  const editingId = useExpenseStore((s) => s.editingId)
   const [visible, setVisible] = useState(false)
   const [animating, setAnimating] = useState(false)
   const titleId = useId()
@@ -106,7 +108,7 @@ export function TransactionModal({ isOpen, onClose }: TransactionModalProps) {
           {/* Header do Modal */}
           <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-surface-muted/30">
             <h2 id={titleId} className="text-sm font-semibold text-text-primary uppercase tracking-wider">
-              Nova Transação
+              {editingId ? 'Editar Transação' : 'Nova Transação'}
             </h2>
             <button
               onClick={onClose}
