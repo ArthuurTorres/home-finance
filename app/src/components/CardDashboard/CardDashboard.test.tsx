@@ -90,4 +90,26 @@ describe('CardDashboard — histórico do cartão, pagar item e pagar fatura', (
     expect(afterInvoice.every((e) => e.isPaid)).toBe(true)
     expect(screen.getByText('Fatura paga')).toBeTruthy()
   })
+
+  it('mostra gastos por categoria no cartão e permite registrar abatimento antecipado de R$ 100', () => {
+    render(
+      <CardDashboard
+        card={{ id: 'nubank', name: 'Nubank', color: '#8A05BE', limitCents: 500000 }}
+        onBack={() => {}}
+      />
+    )
+
+    // Gastos por categoria exibem Alimentação (R$ 150) e Lazer (R$ 80)
+    expect(screen.getByText('Gastos por Categoria neste Cartão')).toBeTruthy()
+    expect(screen.getByText('Alimentação')).toBeTruthy()
+    expect(screen.getByText('Lazer')).toBeTruthy()
+
+    // Registra abatimento antecipado de R$ 100,00 (fatura era R$ 230 -> resta R$ 130)
+    fireEvent.click(screen.getByRole('button', { name: 'Abater valor' }))
+    fireEvent.change(screen.getByLabelText(/Quanto você quer abater/i), { target: { value: '100' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar abatimento' }))
+
+    expect(screen.getByText('Abatimentos antecipados')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Pagar fatura \(R\$\s*130,00\)/i })).toBeTruthy()
+  })
 })

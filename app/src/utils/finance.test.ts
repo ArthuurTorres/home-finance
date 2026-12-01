@@ -30,6 +30,7 @@ getDailySummary,
 	getBudgetLimit,
 	getEffectiveMonthBudgets,
 	makeMonthBudgetKey,
+	CARD_PREPAYMENT_TAG,
 	BALANCE_WARNING_RATIO,
 	type Bank,
 	type CreditCardDef,
@@ -587,6 +588,27 @@ describe('getBankSummary', () => {
 		const result = getBankSummary(banks, incomes, '2026-02')
 		const nubank = result.find((r) => r.bank.id === 'nubank')
 		expect(nubank?.balance).toBe(800000)
+	})
+
+	it('abatimento antecipado de fatura debita a conta escolhida sem duplicar despesa no resumo mensal', () => {
+		const abatimento: Expense = {
+			...base,
+			id: '550e8400-e29b-41d4-a716-446655440219',
+			description: 'Abatimento antecipado · Nubank',
+			date: '2026-02-10',
+			amount: 10000, // R$ 100,00
+			type: 'expense',
+			category: 'Pagamento de Fatura',
+			cardId: 'nubank',
+			bankId: 'nubank',
+			isPaid: true,
+			isRecurring: false,
+			tags: [CARD_PREPAYMENT_TAG],
+		}
+		const bankResult = getBankSummary(banks, [...incomes, abatimento], '2026-02')
+		const nubank = bankResult.find((r) => r.bank.id === 'nubank')
+		expect(nubank?.balance).toBe(790000) // 800000 - 10000
+		expect(getMonthlySummary([...incomes, abatimento], '2026-02').expense).toBe(0)
 	})
 })
 

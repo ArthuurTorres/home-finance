@@ -360,6 +360,18 @@ export function getFutureInstallments(expense: Expense): { month: Date; amount: 
   return result
 }
 
+// --- Pagamento parcial / abatimento antecipado de fatura de cartão ---
+export const CARD_PREPAYMENT_TAG = '__card_prepayment__'
+
+/**
+ * Identifica registros de abatimento antecipado de fatura de cartão.
+ * Eles abatem o saldo pendente da fatura e debitam a conta bancária escolhida,
+ * mas não entram como nova despesa nos resumos/projeções (as compras já foram contabilizadas).
+ */
+export function isCardPrepayment(expense: Expense): boolean {
+  return Boolean(expense.tags?.includes(CARD_PREPAYMENT_TAG))
+}
+
 /**
  * Gera projeção dos próximos N meses considerando todas as despesas ativas.
  */
@@ -367,6 +379,7 @@ export function generateProjections(
   expenses: Expense[],
   monthsAhead: number = 6
 ): MonthlyProjection[] {
+  const activeExpenses = expenses.filter((e) => !isCardPrepayment(e))
   const projections: MonthlyProjection[] = []
   const now = startOfMonth(new Date())
 
@@ -382,7 +395,7 @@ export function generateProjections(
     let total = 0
     let income = 0
 
-    for (const expense of expenses) {
+    for (const expense of activeExpenses) {
       const isIncome = expense.type === 'income'
       const futureInstallments = getFutureInstallments(expense)
       const match = futureInstallments.find(
@@ -428,7 +441,7 @@ export function generateProjections(
 
 export function getTotalDebt(expenses: Expense[]): number {
   return expenses.reduce((sum, e) => {
-    if (e.type !== 'expense') return sum
+    if (e.type !== 'expense' || isCardPrepayment(e)) return sum
     if (e.isPaid) return sum
     const remaining = e.installments - e.paidInstallments
     if (remaining <= 0) return sum
@@ -524,6 +537,7 @@ export function getCategorySpending(
   for (const cat of categories) spending[cat] = 0
 
   for (const e of expenses) {
+    if (isCardPrepayment(e)) continue
     // Recorrentes não pagas são somadas uma única vez via getRecurringProjections abaixo
     if (e.isRecurring && !e.isPaid) continue
     const eMonth = startOfMonth(parseLocalDate(e.date))
@@ -573,6 +587,7 @@ export function getMonthlySummary(expenses: Expense[], month: string): MonthlySu
   let expense = 0
 
   for (const e of expenses) {
+    if (isCardPrepayment(e)) continue
     // Recorrentes não pagas são somadas uma única vez via getRecurringProjections abaixo
     if (e.isRecurring && !e.isPaid) continue
     const eMonth = startOfMonth(parseLocalDate(e.date))
@@ -658,8 +673,13 @@ export function getBankSummary(banks: Bank[], expenses: Expense[], month: string
   const incomes = expenses.filter((e) => e.type === 'income' && inMonth(e))
   // Despesa fixa não paga não debita saldo — o compromisso aparece como projeção;
   // ela só debita quando é paga (com a conta escolhida no fluxo de pagamento).
+  // Abatimentos antecipados de fatura com banco escolhido também debitam a conta.
   const debits = expenses.filter(
-    (e) => e.type === 'expense' && e.cardId === 'cash' && (!e.isRecurring || e.isPaid) && inMonth(e)
+    (e) =>
+      e.type === 'expense' &&
+      ((e.cardId === 'cash' && (!e.isRecurring || e.isPaid)) ||
+        (isCardPrepayment(e) && Boolean(e.bankId))) &&
+      inMonth(e)
   )
 
   const total = incomes.reduce((sum, e) => sum + e.amount, 0)
@@ -778,6 +798,7 @@ export function getMonthEntries(expenses: Expense[], month: string): MonthEntry[
   const entries: MonthEntry[] = []
 
   for (const e of expenses) {
+    if (isCardPrepayment(e)) continue
     if (e.isRecurring) {
       const originDate = parseLocalDate(e.date)
       if (isNaN(originDate.getTime())) continue

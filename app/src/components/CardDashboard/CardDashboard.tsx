@@ -2,14 +2,16 @@ import { useMemo, useState } from 'react'
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, LineChart, Line, XAxis, YAxis, CartesianGrid } from 'recharts'
 import { addMonths, format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { Check, Pencil, RotateCcw } from 'lucide-react'
+import { Check, Pencil, PiggyBank, RotateCcw, Trash2, X } from 'lucide-react'
 import { useExpenseStore } from '../../store/useExpenseStore'
 import {
+  CARD_PREPAYMENT_TAG,
   formatBRL,
-  getCategorySpending,
   getMonthEntries,
   getMonthKey,
+  isCardPrepayment,
   monthKeyOf,
+  parseBRL,
   parseLocalDate,
   resolveCardBankId,
 } from '../../utils/finance'
@@ -32,9 +34,9 @@ export function CardDashboard({ card, onBack, onEdit }: CardDashboardProps) {
   const expenses = useExpenseStore((s) => s.expenses)
   const banks = useExpenseStore((s) => s.banks)
   const filters = useExpenseStore((s) => s.filters)
-  const budgets = useExpenseStore((s) => s.budgets)
-  const categories = useExpenseStore((s) => s.categories)
   const cardId = card?.id
+  const currentMonthKey = getMonthKey()
+  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey)
   const linkedBank = useMemo(() => {
     if (!card) return null
     const bankId = resolveCardBankId(card, banks)
@@ -50,11 +52,24 @@ export function CardDashboard({ card, onBack, onEdit }: CardDashboardProps) {
     }, 0)
   }, [expenses, linkedBank])
 
-  // Filtra despesas apenas deste cartão (hooks sempre antes do retorno condicional)
+  // Filtra despesas e abatimentos antecipados apenas deste cartão
   const cardExpenses = useMemo(() => {
     if (!cardId) return []
-    return expenses.filter((e) => e.cardId === cardId)
+    return expenses.filter((e) => e.cardId === cardId && !isCardPrepayment(e))
   }, [expenses, cardId])
+
+  const cardPrepayments = useMemo(() => {
+    if (!cardId) return []
+    return expenses.filter((e) => e.cardId === cardId && isCardPrepayment(e))
+  }, [expenses, cardId])
+
+  const currentMonthPrepaid = useMemo(
+    () =>
+      cardPrepayments
+        .filter((e) => monthKeyOf(e.date) === currentMonthKey)
+        .reduce((sum, e) => sum + e.amount, 0),
+    [cardPrepayments, currentMonthKey]
+  )
 
   // Resumo financeiro do cartão (mês atual ou filtro ativo)
   const summary = useMemo(() => {
@@ -98,25 +113,25 @@ export function CardDashboard({ card, onBack, onEdit }: CardDashboardProps) {
     return { totalSpent, paidCount, pendingCount, count: filtered.length, currentMonthTotal, monthlyEvolution }
   }, [cardExpenses, filters.month])
 
-  // Gráfico por categoria (apenas despesas deste cartão)
+  // Gráfico por categoria (sincronizado com o mês selecionado no cartão — inclui à vista, parcelas e fixas)
   const categoryData = useMemo(() => {
-    const month = filters.month && filters.month !== 'all'
-      ? filters.month
-      : new Date().toISOString().slice(0, 7)
-
-    // Filtra despesas do cartão antes de calcular categorias
-    const isAllMonths = !filters.month || filters.month === 'all'
-    const currentMonth = isAllMonths ? null : filters.month
-    const cardFiltered = cardExpenses.filter((e) =>
-      currentMonth === null || e.date.startsWith(currentMonth)
-    )
-
-    const spending = getCategorySpending(cardFiltered, month, budgets, categories)
-    return spending
-      .filter((item) => item.spent > 0)
-      .sort((a, b) => b.spent - a.spent)
-      .map((item) => ({ name: item.category, value: item.spent }))
-  }, [cardExpenses, filters.month, budgets, categories])
+    const totals: Record<string, number> = {}
+    if (selectedMonth === 'all') {
+      for (const e of cardExpenses) {
+        if (e.type === 'income') continue
+        totals[e.category] = (totals[e.category] ?? 0) + e.amount
+      }
+    } else {
+      for (const { expense, amount } of getMonthEntries(cardExpenses, selectedMonth)) {
+        if (expense.type === 'income') continue
+        totals[expense.category] = (totals[expense.category] ?? 0) + amount
+      }
+    }
+    return Object.entries(totals)
+      .filter(([, value]) => value > 0)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, value]) => ({ name, value }))
+  }, [cardExpenses, selectedMonth])
 
   const total = useMemo(() => categoryData.reduce((sum, d) => sum + d.value, 0), [categoryData])
 
@@ -137,8 +152,9 @@ export function CardDashboard({ card, onBack, onEdit }: CardDashboardProps) {
   }
 
   const limitCents = card.limitCents ?? 0
-  const limitPct = limitCents > 0 ? Math.min(100, (summary.currentMonthTotal / limitCents) * 100) : 0
-  const availableCents = limitCents > 0 ? Math.max(0, limitCents - summary.currentMonthTotal) : 0
+  const effectiveCurrentTotal = Math.max(0, summary.currentMonthTotal - currentMonthPrepaid)
+  const limitPct = limitCents > 0 ? Math.min(100, (effectiveCurrentTotal / limitCents) * 100) : 0
+  const availableCents = limitCents > 0 ? Math.max(0, limitCents - effectiveCurrentTotal) : 0
 
   return (
     <div className="flex flex-col gap-6 animate-in fade-in duration-300">
@@ -195,10 +211,15 @@ export function CardDashboard({ card, onBack, onEdit }: CardDashboardProps) {
               Uso do limite ({limitPct.toFixed(0)}%)
             </span>
             <span className="tabular-nums text-text-tertiary">
-              {formatBRL(summary.currentMonthTotal)} de {formatBRL(limitCents)} ·{' '}
+              {formatBRL(effectiveCurrentTotal)} de {formatBRL(limitCents)} ·{' '}
               <strong className={availableCents === 0 ? 'text-danger' : 'text-success'}>
                 {formatBRL(availableCents)} disponível
               </strong>
+              {currentMonthPrepaid > 0 && (
+                <span className="ml-1 text-success">
+                  (abatido {formatBRL(currentMonthPrepaid)})
+                </span>
+              )}
             </span>
           </div>
           <div className="h-2 w-full rounded-full bg-surface-muted overflow-hidden">
@@ -248,11 +269,14 @@ export function CardDashboard({ card, onBack, onEdit }: CardDashboardProps) {
                 tickLine={false}
               />
               <YAxis
-                tickFormatter={(v: number) => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)}
+                tickFormatter={(v: number) => {
+                  const reais = v / 100
+                  return reais >= 1000 ? `${(reais / 1000).toFixed(1)}k` : String(Math.round(reais))
+                }}
                 tick={{ fontSize: 10, fill: 'var(--color-text-tertiary)' }}
                 axisLine={false}
                 tickLine={false}
-                width={36}
+                width={40}
               />
               <Tooltip
                 content={({ active, payload, label }) => {
@@ -280,7 +304,13 @@ export function CardDashboard({ card, onBack, onEdit }: CardDashboardProps) {
       </div>
 
       {/* Fatura e Histórico de Transações do Cartão */}
-      <CardInvoiceHistory card={card} expenses={cardExpenses} />
+      <CardInvoiceHistory
+        card={card}
+        expenses={cardExpenses}
+        prepayments={cardPrepayments}
+        selectedMonth={selectedMonth}
+        onSelectMonth={setSelectedMonth}
+      />
 
       {/* Relatório de Parcelas */}
       <InstallmentsReport cardId={card.id} expenses={cardExpenses} />
@@ -384,19 +414,38 @@ interface CardHistoryItem {
   isPaidInView: boolean
 }
 
-function CardInvoiceHistory({ card, expenses }: { card: CreditCardDef; expenses: Expense[] }) {
+function CardInvoiceHistory({
+  card,
+  expenses,
+  prepayments,
+  selectedMonth,
+  onSelectMonth,
+}: {
+  card: CreditCardDef
+  expenses: Expense[]
+  prepayments: Expense[]
+  selectedMonth: string
+  onSelectMonth: (month: string) => void
+}) {
   const banks = useExpenseStore((s) => s.banks)
+  const activeScope = useExpenseStore((s) => s.activeScope)
+  const activeMemberId = useExpenseStore((s) => s.activeMemberId)
+  const addExpense = useExpenseStore((s) => s.addExpense)
+  const removeExpense = useExpenseStore((s) => s.removeExpense)
   const updateExpense = useExpenseStore((s) => s.updateExpense)
   const setEditingId = useExpenseStore((s) => s.setEditingId)
   const addToast = useExpenseStore((s) => s.addToast)
 
   const currentMonthKey = getMonthKey()
-  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey)
   const [payTarget, setPayTarget] = useState<{ kind: 'invoice' } | { kind: 'single'; item: CardHistoryItem } | null>(null)
+  const [prepayOpen, setPrepayOpen] = useState(false)
+  const [prepayAmount, setPrepayAmount] = useState('')
+  const [prepayBankId, setPrepayBankId] = useState('')
+  const [prepayNote, setPrepayNote] = useState('')
 
   const availableMonths = useMemo(() => {
     const months = new Set<string>([currentMonthKey])
-    for (const e of expenses) {
+    for (const e of [...expenses, ...prepayments]) {
       months.add(monthKeyOf(e.date))
       if (e.installments > 1) {
         const start = parseLocalDate(e.date)
@@ -406,7 +455,17 @@ function CardInvoiceHistory({ card, expenses }: { card: CreditCardDef; expenses:
       }
     }
     return Array.from(months).sort().reverse()
-  }, [expenses, currentMonthKey])
+  }, [expenses, prepayments, currentMonthKey])
+
+  const visiblePrepayments = useMemo(() => {
+    const list =
+      selectedMonth === 'all'
+        ? prepayments
+        : prepayments.filter((p) => monthKeyOf(p.date) === selectedMonth)
+    return [...list].sort((a, b) => parseLocalDate(b.date).getTime() - parseLocalDate(a.date).getTime())
+  }, [prepayments, selectedMonth])
+
+  const prepaidAmount = visiblePrepayments.reduce((sum, p) => sum + p.amount, 0)
 
   const items = useMemo<CardHistoryItem[]>(() => {
     if (selectedMonth === 'all') {
@@ -453,7 +512,74 @@ function CardInvoiceHistory({ card, expenses }: { card: CreditCardDef; expenses:
 
   const totalAmount = items.reduce((s, i) => s + i.amount, 0)
   const pendingItems = items.filter((i) => !i.isPaidInView)
-  const pendingAmount = pendingItems.reduce((s, i) => s + i.amount, 0)
+  const grossPendingAmount = pendingItems.reduce((s, i) => s + i.amount, 0)
+  const pendingAmount = Math.max(0, grossPendingAmount - prepaidAmount)
+
+  const handleOpenPrepay = () => {
+    const defaultBankId = resolveCardBankId(card, banks) ?? (banks.length === 1 ? banks[0].id : '')
+    setPrepayAmount('')
+    setPrepayBankId(defaultBankId)
+    setPrepayNote('')
+    setPrepayOpen(true)
+  }
+
+  const handlePrepayAmountChange = (raw: string) => {
+    if (!raw) {
+      setPrepayAmount('')
+      return
+    }
+    const cleaned = raw.replace(/[^\d.,]/g, '').replace(/\./g, '')
+    if (!cleaned || cleaned === ',') {
+      setPrepayAmount('')
+      return
+    }
+    const commaIdx = cleaned.indexOf(',')
+    const rawInt = commaIdx >= 0 ? cleaned.slice(0, commaIdx) : cleaned
+    const rawDec = commaIdx >= 0 ? cleaned.slice(commaIdx + 1).replace(/,/g, '').slice(0, 2) : undefined
+    const intDigits = rawInt.replace(/^0+(?=\d)/, '') || '0'
+    const intFmt = intDigits.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+    setPrepayAmount(rawDec !== undefined ? `${intFmt},${rawDec}` : intFmt)
+  }
+
+  const prepayCents = parseBRL(prepayAmount.replace(/\./g, ''))
+
+  const handleConfirmPrepay = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (prepayCents <= 0) return
+    const now = new Date()
+    const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    const targetDate =
+      selectedMonth === 'all' || selectedMonth === currentMonthKey
+        ? todayLocal
+        : `${selectedMonth}-01`
+    const bankName = banks.find((b) => b.id === prepayBankId)?.name
+
+    addExpense({
+      description: prepayNote.trim() || `Abatimento antecipado · ${card.name}`,
+      date: targetDate,
+      amount: prepayCents,
+      dueDay: card.dueDay ?? 10,
+      installments: 1,
+      paidInstallments: 1,
+      isPaid: true,
+      isRecurring: false,
+      category: 'Pagamento de Fatura',
+      cardId: card.id,
+      bankId: prepayBankId || undefined,
+      memberId: activeMemberId ?? undefined,
+      type: 'expense',
+      tags: [CARD_PREPAYMENT_TAG],
+      scope: activeScope,
+    })
+
+    addToast(
+      bankName
+        ? `Abatimento de ${formatBRL(prepayCents)} registrado via ${bankName}!`
+        : `Abatimento de ${formatBRL(prepayCents)} registrado na fatura!`,
+      'success'
+    )
+    setPrepayOpen(false)
+  }
 
   const markItemPaid = (expense: Expense, bankId: string) => {
     if (expense.installments > 1) {
@@ -517,38 +643,53 @@ function CardInvoiceHistory({ card, expenses }: { card: CreditCardDef; expenses:
           </h3>
           <p className="text-[11px] text-text-tertiary mt-0.5 tabular-nums">
             Total: <strong className="text-text-primary">{formatBRL(totalAmount)}</strong>
+            {prepaidAmount > 0 && (
+              <> · Abatido: <strong className="text-success">-{formatBRL(prepaidAmount)}</strong></>
+            )}
             {pendingAmount > 0 ? (
-              <> · Pendente: <strong className="text-warning">{formatBRL(pendingAmount)}</strong></>
+              <> · Restante: <strong className="text-warning">{formatBRL(pendingAmount)}</strong></>
             ) : items.length > 0 ? (
               <> · <strong className="text-success">Tudo pago</strong></>
             ) : null}
           </p>
         </div>
 
-        {items.length > 0 && (
-          pendingItems.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {pendingAmount > 0 && (
             <button
               type="button"
-              onClick={() => setPayTarget({ kind: 'invoice' })}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-success px-3.5 py-2 text-xs font-semibold text-white hover:bg-success/90 active:scale-[0.98] transition-all shadow-sm"
+              onClick={handleOpenPrepay}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-accent/35 bg-accent/10 px-3 py-2 text-xs font-semibold text-accent hover:bg-accent hover:text-white active:scale-[0.98] transition-all"
             >
-              <Check size={14} strokeWidth={2.5} />
-              Pagar fatura ({formatBRL(pendingAmount)})
+              <PiggyBank size={14} strokeWidth={2.2} />
+              Abater valor
             </button>
-          ) : (
-            <span className="inline-flex items-center gap-1 rounded-xl bg-success/10 px-3 py-1.5 text-xs font-semibold text-success">
-              <Check size={14} strokeWidth={2.5} />
-              Fatura paga
-            </span>
-          )
-        )}
+          )}
+          {items.length > 0 && (
+            pendingAmount > 0 ? (
+              <button
+                type="button"
+                onClick={() => setPayTarget({ kind: 'invoice' })}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-success px-3.5 py-2 text-xs font-semibold text-white hover:bg-success/90 active:scale-[0.98] transition-all shadow-sm"
+              >
+                <Check size={14} strokeWidth={2.5} />
+                Pagar fatura ({formatBRL(pendingAmount)})
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-xl bg-success/10 px-3 py-1.5 text-xs font-semibold text-success">
+                <Check size={14} strokeWidth={2.5} />
+                Fatura paga
+              </span>
+            )
+          )}
+        </div>
       </div>
 
       {/* Filtro de mês */}
       <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
-          onClick={() => setSelectedMonth(currentMonthKey)}
+          onClick={() => onSelectMonth(currentMonthKey)}
           className={`px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all ${
             selectedMonth === currentMonthKey
               ? 'bg-accent text-white shadow-sm'
@@ -559,7 +700,7 @@ function CardInvoiceHistory({ card, expenses }: { card: CreditCardDef; expenses:
         </button>
         <button
           type="button"
-          onClick={() => setSelectedMonth('all')}
+          onClick={() => onSelectMonth('all')}
           className={`px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all ${
             selectedMonth === 'all'
               ? 'bg-accent text-white shadow-sm'
@@ -577,7 +718,7 @@ function CardInvoiceHistory({ card, expenses }: { card: CreditCardDef; expenses:
               <button
                 key={m}
                 type="button"
-                onClick={() => setSelectedMonth(m)}
+                onClick={() => onSelectMonth(m)}
                 className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium capitalize transition-all ${
                   selectedMonth === m
                     ? 'bg-accent text-white shadow-sm'
@@ -589,6 +730,41 @@ function CardInvoiceHistory({ card, expenses }: { card: CreditCardDef; expenses:
             )
           })}
       </div>
+
+      {/* Abatimentos antecipados registrados neste período */}
+      {visiblePrepayments.length > 0 && (
+        <div className="rounded-xl border border-success/25 bg-success/5 p-3 space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-success">
+            Abatimentos antecipados
+          </p>
+          {visiblePrepayments.map((prep) => {
+            const bankName = prep.bankId ? banks.find((b) => b.id === prep.bankId)?.name : null
+            return (
+              <div key={prep.id} className="flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-medium text-text-primary truncate">{prep.description}</p>
+                  <p className="text-[10px] text-text-tertiary">
+                    {parseLocalDate(prep.date).toLocaleDateString('pt-BR')}
+                    {bankName ? ` · via ${bankName}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-bold text-success tabular-nums">-{formatBRL(prep.amount)}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeExpense(prep.id)}
+                    className="p-1 rounded-md text-text-tertiary hover:text-danger hover:bg-danger/10 transition-colors"
+                    title="Remover abatimento"
+                    aria-label={`Remover ${prep.description}`}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
 
       {/* Lista de compras do cartão */}
       {items.length === 0 ? (
@@ -685,6 +861,124 @@ function CardInvoiceHistory({ card, expenses }: { card: CreditCardDef; expenses:
         onClose={() => setPayTarget(null)}
         onConfirm={handleConfirmPayment}
       />
+
+      {/* Modal de abatimento / pagamento antecipado */}
+      {prepayOpen && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/45 backdrop-blur-sm animate-fade-in"
+            onClick={() => setPrepayOpen(false)}
+            aria-hidden="true"
+          />
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="prepay-card-title"
+            onSubmit={handleConfirmPrepay}
+            className="relative w-full max-w-sm card p-6 animate-scale-in space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">
+                  Pagamento antecipado
+                </p>
+                <h3 id="prepay-card-title" className="text-base font-bold text-text-primary mt-0.5">
+                  Abater fatura · {card.name}
+                </h3>
+                <p className="text-xs text-text-secondary mt-0.5 tabular-nums">
+                  Pendente atual: <strong className="text-text-primary">{formatBRL(pendingAmount)}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrepayOpen(false)}
+                className="p-1.5 rounded-lg text-text-tertiary hover:bg-surface-hover"
+                aria-label="Fechar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div>
+              <label htmlFor="prepay-amount" className="block text-xs font-semibold text-text-secondary mb-1">
+                Quanto você quer abater? (R$)
+              </label>
+              <input
+                id="prepay-amount"
+                type="text"
+                inputMode="decimal"
+                autoFocus
+                required
+                value={prepayAmount}
+                onChange={(e) => handlePrepayAmountChange(e.target.value)}
+                placeholder="Ex: 100,00"
+                className="w-full rounded-xl border border-border bg-surface-muted px-3.5 py-2.5 text-base font-bold text-text-primary tabular-nums focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+              />
+              {prepayCents > 0 && (
+                <p className="mt-1.5 text-[11px] text-success font-medium tabular-nums">
+                  Restará na fatura: {formatBRL(Math.max(0, pendingAmount - prepayCents))}
+                </p>
+              )}
+            </div>
+
+            {banks.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold text-text-secondary mb-1.5">
+                  De qual conta saiu? (opcional)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {banks.map((bank) => (
+                    <button
+                      key={bank.id}
+                      type="button"
+                      onClick={() => setPrepayBankId(prepayBankId === bank.id ? '' : bank.id)}
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
+                        prepayBankId === bank.id
+                          ? 'border-accent bg-accent/10 text-accent'
+                          : 'border-border bg-surface text-text-secondary hover:border-text-tertiary/40'
+                      }`}
+                    >
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: bank.color }} />
+                      {bank.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="prepay-note" className="block text-xs font-semibold text-text-secondary mb-1">
+                Descrição (opcional)
+              </label>
+              <input
+                id="prepay-note"
+                type="text"
+                value={prepayNote}
+                onChange={(e) => setPrepayNote(e.target.value)}
+                placeholder={`Abatimento antecipado · ${card.name}`}
+                className="w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-text-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setPrepayOpen(false)}
+                className="flex-1 py-2.5 px-4 rounded-xl border border-border text-text-secondary hover:bg-surface-hover text-xs font-medium"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={prepayCents <= 0}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-accent text-white hover:bg-accent/90 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Registrar abatimento
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   )
 }
