@@ -227,9 +227,11 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
         ? ('cash' as CardId)
         : form.cardId || (filters.cardId !== 'all' ? filters.cardId : '') || (cards[0]?.id ?? 'cash')
 
-    // Contas comuns entram quitadas; só as fixas ficam pendentes para pagamento manual.
-    // Parceladas continuam pendentes: as parcelas futuras são dívida.
-    const isPaid = form.isPaid || (!form.isRecurring && form.installments <= 1)
+    // Contas à vista em dinheiro/PIX entram quitadas; cartão de crédito (fatura),
+    // despesas fixas e parceladas entram pendentes até o pagamento.
+    const isPaid =
+      form.isPaid ||
+      (resolvedCardId === 'cash' && !form.isRecurring && form.installments <= 1)
 
     const resolvedMemberId =
       activeScope === 'personal'

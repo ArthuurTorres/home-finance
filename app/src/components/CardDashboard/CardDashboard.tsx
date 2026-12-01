@@ -2,9 +2,19 @@ import { useMemo, useState } from 'react'
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, LineChart, Line, XAxis, YAxis, CartesianGrid } from 'recharts'
 import { addMonths, format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
+import { Check, Pencil, RotateCcw } from 'lucide-react'
 import { useExpenseStore } from '../../store/useExpenseStore'
-import { formatBRL, getCategorySpending, resolveCardBankId } from '../../utils/finance'
-import type { CreditCardDef } from '../../utils/finance'
+import {
+  formatBRL,
+  getCategorySpending,
+  getMonthEntries,
+  getMonthKey,
+  monthKeyOf,
+  parseLocalDate,
+  resolveCardBankId,
+} from '../../utils/finance'
+import type { CreditCardDef, Expense } from '../../utils/finance'
+import { BankPickerModal } from '../BankPickerModal/BankPickerModal'
 import { CardArt } from '../CardArt/CardArt'
 
 const COLORS = [
@@ -59,16 +69,11 @@ export function CardDashboard({ card, onBack, onEdit }: CardDashboardProps) {
     const paidCount = filtered.filter((e) => e.isPaid).length
     const pendingCount = filtered.length - paidCount
 
-    // Gasto do mês atual (independente do filtro ativo)
-    const currentMonthKey = new Date().toISOString().slice(0, 7)
-    const currentMonthExpenses = cardExpenses.filter((e) => e.date.startsWith(currentMonthKey))
-    const currentMonthTotal = currentMonthExpenses.reduce((sum, e) => {
-      if (e.installments > 1) {
-        const installmentValue = Math.round(e.amount / e.installments)
-        return sum + installmentValue
-      }
-      return sum + e.amount
-    }, 0)
+    // Gasto do mês atual (independente do filtro ativo — usa helper canônico com parcelas e fuso local)
+    const currentMonthKey = getMonthKey()
+    const currentMonthTotal = getMonthEntries(cardExpenses, currentMonthKey)
+      .filter(({ expense }) => expense.type !== 'income')
+      .reduce((sum, entry) => sum + entry.amount, 0)
 
     // Evolução dos últimos 6 meses (gasto real por mês)
     const monthlyEvolution: { month: string; label: string; total: number }[] = []
@@ -274,6 +279,9 @@ export function CardDashboard({ card, onBack, onEdit }: CardDashboardProps) {
         </div>
       </div>
 
+      {/* Fatura e Histórico de Transações do Cartão */}
+      <CardInvoiceHistory card={card} expenses={cardExpenses} />
+
       {/* Relatório de Parcelas */}
       <InstallmentsReport cardId={card.id} expenses={cardExpenses} />
 
@@ -364,6 +372,319 @@ export function CardDashboard({ card, onBack, onEdit }: CardDashboardProps) {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+// --- Fatura e Histórico de Transações do Cartão ---
+
+interface CardHistoryItem {
+  expense: Expense
+  amount: number
+  isPaidInView: boolean
+}
+
+function CardInvoiceHistory({ card, expenses }: { card: CreditCardDef; expenses: Expense[] }) {
+  const banks = useExpenseStore((s) => s.banks)
+  const updateExpense = useExpenseStore((s) => s.updateExpense)
+  const setEditingId = useExpenseStore((s) => s.setEditingId)
+  const addToast = useExpenseStore((s) => s.addToast)
+
+  const currentMonthKey = getMonthKey()
+  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey)
+  const [payTarget, setPayTarget] = useState<{ kind: 'invoice' } | { kind: 'single'; item: CardHistoryItem } | null>(null)
+
+  const availableMonths = useMemo(() => {
+    const months = new Set<string>([currentMonthKey])
+    for (const e of expenses) {
+      months.add(monthKeyOf(e.date))
+      if (e.installments > 1) {
+        const start = parseLocalDate(e.date)
+        for (let i = 0; i < e.installments; i++) {
+          months.add(getMonthKey(addMonths(start, i)))
+        }
+      }
+    }
+    return Array.from(months).sort().reverse()
+  }, [expenses, currentMonthKey])
+
+  const items = useMemo<CardHistoryItem[]>(() => {
+    if (selectedMonth === 'all') {
+      return [...expenses]
+        .sort((a, b) => parseLocalDate(b.date).getTime() - parseLocalDate(a.date).getTime())
+        .map((expense) => ({
+          expense,
+          amount: expense.amount,
+          isPaidInView: expense.isPaid,
+        }))
+    }
+
+    const target = parseLocalDate(`${selectedMonth}-01`)
+    const result: CardHistoryItem[] = []
+    for (const expense of expenses) {
+      if (expense.type === 'income') continue
+      if (expense.isRecurring) {
+        const origin = parseLocalDate(expense.date)
+        if (target.getTime() < new Date(origin.getFullYear(), origin.getMonth(), 1).getTime()) continue
+        result.push({ expense, amount: expense.amount, isPaidInView: expense.isPaid })
+        continue
+      }
+      if (expense.installments > 1) {
+        const start = parseLocalDate(expense.date)
+        const idx = (target.getFullYear() - start.getFullYear()) * 12 + (target.getMonth() - start.getMonth())
+        if (idx >= 0 && idx < expense.installments) {
+          const base = Math.floor(expense.amount / expense.installments)
+          const amount = idx === expense.installments - 1 ? expense.amount - base * (expense.installments - 1) : base
+          result.push({
+            expense,
+            amount,
+            isPaidInView: expense.isPaid || idx < (expense.paidInstallments ?? 0),
+          })
+        }
+        continue
+      }
+      if (monthKeyOf(expense.date) === selectedMonth) {
+        result.push({ expense, amount: expense.amount, isPaidInView: expense.isPaid })
+      }
+    }
+
+    return result.sort((a, b) => parseLocalDate(b.expense.date).getTime() - parseLocalDate(a.expense.date).getTime())
+  }, [expenses, selectedMonth])
+
+  const totalAmount = items.reduce((s, i) => s + i.amount, 0)
+  const pendingItems = items.filter((i) => !i.isPaidInView)
+  const pendingAmount = pendingItems.reduce((s, i) => s + i.amount, 0)
+
+  const markItemPaid = (expense: Expense, bankId: string) => {
+    if (expense.installments > 1) {
+      const nextPaid = Math.min(expense.installments, (expense.paidInstallments ?? 0) + 1)
+      updateExpense(expense.id, {
+        paidInstallments: nextPaid,
+        isPaid: nextPaid >= expense.installments,
+        bankId: bankId || expense.bankId,
+      })
+    } else {
+      updateExpense(expense.id, {
+        isPaid: true,
+        paidInstallments: 1,
+        bankId: bankId || expense.bankId,
+      })
+    }
+  }
+
+  const reopenItem = (expense: Expense) => {
+    if (expense.installments > 1) {
+      const nextPaid = Math.max(0, (expense.paidInstallments ?? 1) - 1)
+      updateExpense(expense.id, {
+        paidInstallments: nextPaid,
+        isPaid: false,
+      })
+    } else {
+      updateExpense(expense.id, { isPaid: false, paidInstallments: 0 })
+    }
+  }
+
+  const handleConfirmPayment = (bankId: string) => {
+    if (!payTarget) return
+    const bankName = banks.find((b) => b.id === bankId)?.name
+    if (payTarget.kind === 'invoice') {
+      for (const item of pendingItems) {
+        markItemPaid(item.expense, bankId)
+      }
+      addToast(
+        bankName
+          ? `Fatura de ${card.name} paga via ${bankName}!`
+          : `Fatura de ${card.name} marcada como paga!`,
+        'success'
+      )
+    } else {
+      markItemPaid(payTarget.item.expense, bankId)
+      addToast(
+        bankName
+          ? `"${payTarget.item.expense.description}" paga via ${bankName}!`
+          : `"${payTarget.item.expense.description}" marcada como paga!`,
+        'success'
+      )
+    }
+  }
+
+  return (
+    <div className="card p-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
+            Fatura e Histórico do Cartão
+          </h3>
+          <p className="text-[11px] text-text-tertiary mt-0.5 tabular-nums">
+            Total: <strong className="text-text-primary">{formatBRL(totalAmount)}</strong>
+            {pendingAmount > 0 ? (
+              <> · Pendente: <strong className="text-warning">{formatBRL(pendingAmount)}</strong></>
+            ) : items.length > 0 ? (
+              <> · <strong className="text-success">Tudo pago</strong></>
+            ) : null}
+          </p>
+        </div>
+
+        {items.length > 0 && (
+          pendingItems.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setPayTarget({ kind: 'invoice' })}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-success px-3.5 py-2 text-xs font-semibold text-white hover:bg-success/90 active:scale-[0.98] transition-all shadow-sm"
+            >
+              <Check size={14} strokeWidth={2.5} />
+              Pagar fatura ({formatBRL(pendingAmount)})
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-xl bg-success/10 px-3 py-1.5 text-xs font-semibold text-success">
+              <Check size={14} strokeWidth={2.5} />
+              Fatura paga
+            </span>
+          )
+        )}
+      </div>
+
+      {/* Filtro de mês */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setSelectedMonth(currentMonthKey)}
+          className={`px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all ${
+            selectedMonth === currentMonthKey
+              ? 'bg-accent text-white shadow-sm'
+              : 'bg-border/30 text-text-secondary hover:bg-border/50'
+          }`}
+        >
+          Mês Atual
+        </button>
+        <button
+          type="button"
+          onClick={() => setSelectedMonth('all')}
+          className={`px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all ${
+            selectedMonth === 'all'
+              ? 'bg-accent text-white shadow-sm'
+              : 'bg-border/30 text-text-secondary hover:bg-border/50'
+          }`}
+        >
+          Todos
+        </button>
+        {availableMonths
+          .filter((m) => m !== currentMonthKey)
+          .slice(0, 6)
+          .map((m) => {
+            const label = format(parseLocalDate(`${m}-01`), 'MMM/yy', { locale: ptBR })
+            return (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setSelectedMonth(m)}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium capitalize transition-all ${
+                  selectedMonth === m
+                    ? 'bg-accent text-white shadow-sm'
+                    : 'bg-border/30 text-text-secondary hover:bg-border/50'
+                }`}
+              >
+                {label}
+              </button>
+            )
+          })}
+      </div>
+
+      {/* Lista de compras do cartão */}
+      {items.length === 0 ? (
+        <p className="py-8 text-center text-sm text-text-tertiary">
+          Nenhuma transação registrada neste cartão neste período.
+        </p>
+      ) : (
+        <div className="divide-y divide-border/40">
+          {items.map((item) => {
+            const { expense, amount, isPaidInView } = item
+            const paidBankName = expense.bankId ? banks.find((b) => b.id === expense.bankId)?.name : null
+            return (
+              <div
+                key={`${expense.id}-${selectedMonth}`}
+                className={`flex items-center justify-between gap-3 py-3 transition-opacity ${
+                  isPaidInView ? 'opacity-70' : ''
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <p className={`text-sm font-medium truncate ${isPaidInView ? 'line-through text-text-tertiary' : 'text-text-primary'}`}>
+                      {expense.description}
+                    </p>
+                    {expense.installments > 1 && (
+                      <span className="shrink-0 rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-semibold text-text-secondary">
+                        {expense.paidInstallments}/{expense.installments}x
+                      </span>
+                    )}
+                    {expense.isRecurring && (
+                      <span className="shrink-0 rounded bg-warning/10 px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                        Fixa
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-text-tertiary mt-0.5">
+                    {parseLocalDate(expense.date).toLocaleDateString('pt-BR')} · {expense.category}
+                    {isPaidInView && paidBankName ? ` · Paga via ${paidBankName}` : ''}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className={`text-sm font-bold tabular-nums ${isPaidInView ? 'text-success' : 'text-text-primary'}`}>
+                    {formatBRL(amount)}
+                  </span>
+
+                  {isPaidInView ? (
+                    <button
+                      type="button"
+                      onClick={() => reopenItem(expense)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-success/10 px-2 py-1 text-[11px] font-medium text-success hover:bg-warning/15 hover:text-warning transition-colors"
+                      title="Reabrir pagamento"
+                      aria-label={`Reabrir ${expense.description}`}
+                    >
+                      <RotateCcw size={12} />
+                      <span className="hidden sm:inline">Reabrir</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setPayTarget({ kind: 'single', item })}
+                      className="inline-flex items-center gap-1 rounded-lg bg-accent/10 px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-accent hover:text-white transition-colors"
+                      title="Pagar esta conta específica"
+                      aria-label={`Pagar ${expense.description}`}
+                    >
+                      <Check size={12} />
+                      Pagar
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(expense.id)}
+                    className="p-1.5 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-surface-muted transition-colors"
+                    title="Editar transação"
+                    aria-label={`Editar ${expense.description}`}
+                  >
+                    <Pencil size={13} />
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      <BankPickerModal
+        isOpen={payTarget !== null}
+        description={
+          payTarget?.kind === 'invoice'
+            ? `Fatura ${card.name} (${pendingItems.length} ${pendingItems.length === 1 ? 'conta' : 'contas'})`
+            : payTarget?.item.expense.description ?? ''
+        }
+        amount={payTarget?.kind === 'invoice' ? pendingAmount : payTarget?.item.amount ?? 0}
+        onClose={() => setPayTarget(null)}
+        onConfirm={handleConfirmPayment}
+      />
     </div>
   )
 }
