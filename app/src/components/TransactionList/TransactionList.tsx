@@ -30,12 +30,14 @@ export function TransactionList() {
       if (filters.status === 'paid' && !e.isPaid) return false
       if (filters.status === 'pending' && e.isPaid) return false
       if (filters.type !== 'all' && e.type !== filters.type) return false
-      if (filters.memberId !== 'all' && e.memberId !== filters.memberId) return false
+      if (activeScope === 'house') {
+        if (filters.memberId !== 'all' && e.memberId !== filters.memberId) return false
+        if (filters.onlyMine && e.memberId !== activeMemberId) return false
+        // Despesas marcadas como pessoais não aparecem para os outros membros na visão da Casa
+        if (e.scope === 'personal' && activeMemberId && e.memberId !== activeMemberId) return false
+      }
       if (filters.essentiality !== 'all' && e.essentiality !== filters.essentiality) return false
       if (filters.tag !== 'all' && !(e.tags ?? []).includes(filters.tag)) return false
-      if (filters.onlyMine && e.memberId !== activeMemberId) return false
-      // Despesas marcadas como pessoais não aparecem para os outros membros
-      if (e.scope === 'personal' && activeMemberId && e.memberId !== activeMemberId) return false
       if (
         filters.search &&
         !e.description.toLowerCase().includes(filters.search.toLowerCase())
@@ -46,7 +48,7 @@ export function TransactionList() {
     return [...filtered].sort(
       (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
     )
-  }, [expenses, filters, activeMemberId])
+  }, [expenses, filters, activeMemberId, activeScope])
 
   const allTags = useMemo(() => {
     const set = new Set<string>()
@@ -59,11 +61,11 @@ export function TransactionList() {
     filters.category !== 'all',
     filters.status !== 'all',
     filters.type !== 'all',
-    filters.memberId !== 'all',
+    activeScope === 'house' && filters.memberId !== 'all',
     filters.search !== '',
     filters.essentiality !== 'all',
     filters.tag !== 'all',
-    filters.onlyMine,
+    activeScope === 'house' && filters.onlyMine,
   ].filter(Boolean).length
 
   return (
