@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Virtuoso } from 'react-virtuoso'
 import { useExpenseStore } from '../../store/useExpenseStore'
-import { formatBRL, CARDS, ESSENTIALITY_OPTIONS, getEssentialityMeta } from '../../utils/finance'
+import { formatBRL, CARDS, ESSENTIALITY_OPTIONS, getEssentialityMeta, parseLocalDate } from '../../utils/finance'
 import type { Expense } from '../../utils/finance'
 import { Pencil, Check, RotateCcw, Trash2 } from 'lucide-react'
 import { AvatarIcon } from '../AvatarIcon/AvatarIcon'
@@ -46,7 +46,7 @@ export function TransactionList() {
       return true
     })
     return [...filtered].sort(
-      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+      (a, b) => parseLocalDate(b.date).getTime() - parseLocalDate(a.date).getTime()
     )
   }, [expenses, filters, activeMemberId, activeScope])
 
@@ -326,7 +326,7 @@ export function TransactionList() {
                       )}
                     </div>
                     <div className="flex items-center gap-2 text-xs text-nude-400 mt-0.5 flex-wrap">
-                      <span>{new Date(expense.date).toLocaleDateString('pt-BR')}</span>
+                      <span>{parseLocalDate(expense.date).toLocaleDateString('pt-BR')}</span>
                       <span>•</span>
                       <span>{expense.category}</span>
                       {(() => {

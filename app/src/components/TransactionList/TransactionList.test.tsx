@@ -38,7 +38,7 @@ beforeEach(() => {
       {
         id: '550e8400-e29b-41d4-a716-446655440555',
         description: 'Receita Pessoal',
-        date: '2026-11-30',
+        date: '2026-12-05',
         amount: 100000,
         dueDay: 10,
         installments: 1,
@@ -67,6 +67,7 @@ describe('TransactionList — histórico no espaço Pessoal', () => {
     const title = screen.getByText('Receita Pessoal')
     expect(title).toBeTruthy()
     expect(title.className).not.toContain('line-through')
+    expect(screen.getByText('05/12/2026')).toBeTruthy()
     expect(screen.queryByText('Membro:')).toBeNull()
     expect(screen.queryByText(/Só minhas/i)).toBeNull()
   })

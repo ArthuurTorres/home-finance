@@ -124,4 +124,29 @@ describe('TransactionForm — categorias por tipo, criação inline e remoção 
     expect(saved.amount).toBe(100000)
     expect(saved.type).toBe('income')
   })
+
+  it('permite registrar salário dividido em 2× por mês (dia 5 e dia 20) criando 2 receitas recorrentes', () => {
+    useExpenseStore.setState({
+      categories: ['Salário'],
+      categoryTypes: { Salário: 'income' },
+      banks: [{ id: 'nubank', name: 'Nubank', color: '#8A05BE' }],
+      expenses: [],
+    })
+
+    render(<TransactionForm />)
+    fireEvent.click(screen.getByRole('button', { name: 'Receita' }))
+
+    fireEvent.change(screen.getByLabelText('Valor recebido'), { target: { value: '4000' } })
+    fireEvent.change(screen.getByLabelText('Descrição'), { target: { value: 'Salário' } })
+    fireEvent.click(screen.getByRole('button', { name: /2× por mês/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Selecionar banco Nubank' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar Receita' }))
+
+    const expenses = useExpenseStore.getState().expenses
+    expect(expenses).toHaveLength(2)
+    expect(expenses.map((e) => ({ desc: e.description, amount: e.amount, dueDay: e.dueDay, day: e.date.slice(-2), rec: e.isRecurring }))).toEqual([
+      { desc: 'Salário (dia 5)', amount: 200000, dueDay: 5, day: '05', rec: true },
+      { desc: 'Salário (dia 20)', amount: 200000, dueDay: 20, day: '20', rec: true },
+    ])
+  })
 })

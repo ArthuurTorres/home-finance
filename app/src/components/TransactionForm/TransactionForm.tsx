@@ -26,9 +26,24 @@ interface FormState {
   scope: Scope
 }
 
+function getTodayLocalDate(): string {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+function makeCurrentMonthDate(day: number): string {
+  const now = new Date()
+  const clamped = Math.max(1, Math.min(28, day))
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(clamped).padStart(2, '0')}`
+}
+
+type IncomeSchedule = 'once' | 'monthly' | 'split'
+
+const INCOME_PRESETS = ['Salário', 'Adiantamento', 'Freela', 'Aluguel', 'Rendimentos'] as const
+
 const INITIAL_FORM: FormState = {
   description: '',
-  date: new Date().toISOString().split('T')[0],
+  date: getTodayLocalDate(),
   amount: '',
   dueDay: 10,
   installments: 1,
@@ -52,6 +67,7 @@ interface TransactionFormProps {
 
 export function TransactionForm({ onSuccess }: TransactionFormProps) {
   const addExpense = useExpenseStore((s) => s.addExpense)
+  const addExpenses = useExpenseStore((s) => s.addExpenses)
   const updateExpense = useExpenseStore((s) => s.updateExpense)
   const editingId = useExpenseStore((s) => s.editingId)
   const setEditingId = useExpenseStore((s) => s.setEditingId)
@@ -101,6 +117,10 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
   }
 
   const [form, setForm] = useState<FormState>({ ...INITIAL_FORM, scope: activeScope })
+  const [incomeSchedule, setIncomeSchedule] = useState<IncomeSchedule>('once')
+  const [splitDay1, setSplitDay1] = useState(5)
+  const [splitDay2, setSplitDay2] = useState(20)
+  const [splitRatio1, setSplitRatio1] = useState(50) // % na 1ª parcela (ex.: 50/50 ou 40/60)
   const [touched, setTouched] = useState({ description: false, amount: false, bank: false, category: false, date: false })
   const [saving, setSaving] = useState(false)
   const amountRef = useRef<HTMLInputElement>(null)
@@ -239,16 +259,55 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
 
     if (editingId) {
       updateExpense(editingId, payload)
+    } else if (form.type === 'income' && incomeSchedule === 'split') {
+      const part1Cents = Math.round((amountCents * splitRatio1) / 100)
+      const part2Cents = amountCents - part1Cents
+      const baseDesc = form.description.trim()
+      addExpenses([
+        {
+          ...payload,
+          description: `${baseDesc} (dia ${splitDay1})`,
+          amount: part1Cents,
+          date: makeCurrentMonthDate(splitDay1),
+          dueDay: splitDay1,
+          isRecurring: true,
+          isPaid: false,
+          paidInstallments: 0,
+        },
+        {
+          ...payload,
+          description: `${baseDesc} (dia ${splitDay2})`,
+          amount: part2Cents,
+          date: makeCurrentMonthDate(splitDay2),
+          dueDay: splitDay2,
+          isRecurring: true,
+          isPaid: false,
+          paidInstallments: 0,
+        },
+      ])
+    } else if (form.type === 'income' && incomeSchedule === 'monthly') {
+      addExpense({
+        ...payload,
+        date: makeCurrentMonthDate(form.dueDay),
+        isRecurring: true,
+        isPaid: false,
+        paidInstallments: 0,
+      })
     } else {
       addExpense(payload)
     }
 
     setForm({
       ...INITIAL_FORM,
+      date: getTodayLocalDate(),
       scope: activeScope,
       memberId: activeScope === 'personal' ? personalResponsibleId : undefined,
       cardId: (filters.cardId !== 'all' ? filters.cardId : form.cardId) || (cards[0]?.id ?? ''),
     })
+    setIncomeSchedule('once')
+    setSplitDay1(5)
+    setSplitDay2(20)
+    setSplitRatio1(50)
     setTouched({ description: false, amount: false, bank: false, category: false, date: false })
     setKind(null) // volta ao passo de escolha para o próximo lançamento
     setSaving(false)
@@ -625,24 +684,181 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
         {descriptionInvalid && (
           <p className="mt-1 text-[10px] text-danger">descrição é obrigatória</p>
         )}
+        {isIncome && !editingId && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {INCOME_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => {
+                  setForm((f) => ({
+                    ...f,
+                    description: preset,
+                    dueDay: preset === 'Salário' ? 5 : f.dueDay,
+                  }))
+                  if (preset === 'Salário' && incomeSchedule === 'once') {
+                    setIncomeSchedule('monthly')
+                  }
+                }}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                  form.description === preset
+                    ? 'border-success bg-success/10 text-success'
+                    : 'border-border bg-surface text-text-secondary hover:border-success/40 hover:text-success'
+                }`}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* ── Seção 2: Origem (Como/quando) ── */}
       <SectionHeader title="Como e quando" step={2} />
 
+      {/* Frequência de Receita (fácil para Salário em 1× ou 2× no mês) */}
+      {isIncome && !editingId && (
+        <div className="space-y-3">
+          <label className={labelClass}>Como você recebe?</label>
+          <div className="grid grid-cols-3 gap-1.5">
+            {[
+              { id: 'once' as const, label: 'Única', hint: 'Entrada avulsa' },
+              { id: 'monthly' as const, label: '1× por mês', hint: 'Todo mês' },
+              { id: 'split' as const, label: '2× por mês', hint: 'Ex: dia 5 e 20' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={incomeSchedule === opt.id}
+                onClick={() => {
+                  setIncomeSchedule(opt.id)
+                  setForm((f) => ({
+                    ...f,
+                    isRecurring: opt.id !== 'once',
+                    dueDay: opt.id === 'monthly' ? (f.dueDay || 5) : f.dueDay,
+                  }))
+                }}
+                className={`rounded-xl border px-2.5 py-2 text-left transition-all ${
+                  incomeSchedule === opt.id
+                    ? 'border-success bg-success/10 text-success shadow-sm'
+                    : 'border-border bg-surface text-text-secondary hover:border-text-tertiary/40'
+                }`}
+              >
+                <span className="block text-xs font-semibold">{opt.label}</span>
+                <span className="block text-[10px] opacity-75">{opt.hint}</span>
+              </button>
+            ))}
+          </div>
+
+          {incomeSchedule === 'monthly' && (
+            <div>
+              <label htmlFor="income-monthly-day" className={labelClass}>Dia do recebimento</label>
+              <select
+                id="income-monthly-day"
+                value={form.dueDay}
+                onChange={(e) => {
+                  const day = Number(e.target.value)
+                  setForm((f) => ({ ...f, dueDay: day, date: makeCurrentMonthDate(day), isRecurring: true }))
+                }}
+                className={inputClass()}
+              >
+                {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                  <option key={d} value={d}>
+                    Todo dia {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {incomeSchedule === 'split' && (
+            <div className="rounded-xl border border-success/25 bg-success/5 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-success">Divisão mensal</span>
+                <div className="flex gap-1">
+                  {[50, 40, 60].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setSplitRatio1(pct)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors ${
+                        splitRatio1 === pct
+                          ? 'border-success bg-success text-white'
+                          : 'border-border bg-surface text-text-secondary hover:border-success/40'
+                      }`}
+                    >
+                      {pct}% / {100 - pct}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-lg bg-surface border border-border p-2.5 space-y-1.5">
+                  <label htmlFor="income-split-day-1" className="block text-[10px] font-semibold uppercase tracking-wider text-text-tertiary">
+                    1ª parte ({splitRatio1}%)
+                  </label>
+                  <select
+                    id="income-split-day-1"
+                    value={splitDay1}
+                    onChange={(e) => setSplitDay1(Number(e.target.value))}
+                    className="w-full rounded-lg border border-border bg-surface-muted px-2 py-1.5 text-xs font-medium text-text-primary focus:outline-none focus:border-success"
+                  >
+                    {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                      <option key={d} value={d}>
+                        Dia {d}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-xs font-bold text-success tabular-nums">
+                    {formatBRL(Math.round((amountCents * splitRatio1) / 100))}
+                  </p>
+                </div>
+
+                <div className="rounded-lg bg-surface border border-border p-2.5 space-y-1.5">
+                  <label htmlFor="income-split-day-2" className="block text-[10px] font-semibold uppercase tracking-wider text-text-tertiary">
+                    2ª parte ({100 - splitRatio1}%)
+                  </label>
+                  <select
+                    id="income-split-day-2"
+                    value={splitDay2}
+                    onChange={(e) => setSplitDay2(Number(e.target.value))}
+                    className="w-full rounded-lg border border-border bg-surface-muted px-2 py-1.5 text-xs font-medium text-text-primary focus:outline-none focus:border-success"
+                  >
+                    {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                      <option key={d} value={d}>
+                        Dia {d}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-xs font-bold text-success tabular-nums">
+                    {formatBRL(amountCents - Math.round((amountCents * splitRatio1) / 100))}
+                  </p>
+                </div>
+              </div>
+              <p className="text-[11px] text-text-secondary">
+                Cria automaticamente 2 entradas recorrentes (dia {splitDay1} e dia {splitDay2}) no fluxo de caixa.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Data + Categoria */}
       <div className="space-y-4">
-        <div>
-          <label htmlFor="transaction-date" className={labelClass}>{isIncome ? 'Data do recebimento' : 'Data'}</label>
-          <input
-            id="transaction-date"
-            type="date"
-            value={form.date}
-            onChange={(e) => setForm({ ...form, date: e.target.value })}
-            className={inputClass()}
-            required
-          />
-        </div>
+        {(!isIncome || editingId || incomeSchedule === 'once') && (
+          <div>
+            <label htmlFor="transaction-date" className={labelClass}>{isIncome ? 'Data do recebimento' : 'Data'}</label>
+            <input
+              id="transaction-date"
+              type="date"
+              value={form.date}
+              onChange={(e) => setForm({ ...form, date: e.target.value })}
+              className={inputClass()}
+              required
+            />
+          </div>
+        )}
 
         <div>
           <label className={labelClass}>
@@ -989,8 +1205,8 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
         </>
       )}
 
-      {/* Receita recorrente (opcional) */}
-      {isIncome && (
+      {/* Receita recorrente (apenas ao editar uma receita existente) */}
+      {isIncome && editingId && (
         <label htmlFor="income-recurring" className="flex items-center gap-3 p-3 rounded-xl border border-border hover:border-success/50 cursor-pointer transition-all bg-surface">
           <input
             id="income-recurring"
