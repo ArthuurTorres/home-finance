@@ -1,4 +1,5 @@
-import { ArrowUpRight, Check, CreditCard as CreditCardIcon, GitCompareArrows, Plus, Receipt } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowUpRight, Check, CheckSquare, CreditCard as CreditCardIcon, GitCompareArrows, Plus, Receipt, X } from 'lucide-react'
 import { useExpenseStore } from '../../store/useExpenseStore'
 import type { CreditCardDef } from '../../utils/finance'
 import { formatBRL, resolveCardBankId } from '../../utils/finance'
@@ -21,14 +22,9 @@ interface CreditCardListProps {
 }
 
 /**
- * Galeria de cartões com seleção múltipla.
- *
- * Regra de interação (um clique só, sem botão extra):
- * - cartão não selecionado        → seleciona (toggle on)
- * - cartão selecionado + outros   → desseleciona (toggle off)
- * - único selecionado             → abre o painel completo
- *
- * Visual: o próprio cartão É o elemento. Sem moldura, sem "card dentro de card".
+ * Galeria de cartões:
+ * - Modo normal: clicar no cartão abre o painel/fatura diretamente.
+ * - Modo seleção (botão "Selecionar" no topo): clicar marca/desmarca cartões para comparar.
  */
 export function CreditCardList({
   cards,
@@ -36,11 +32,13 @@ export function CreditCardList({
   onToggle,
   onOpenCard,
   onCompare,
-  onShowAll: _onShowAll,
+  onShowAll,
   onManage,
 }: CreditCardListProps) {
   const banks = useExpenseStore((s) => s.banks)
+  const [selectionMode, setSelectionMode] = useState(false)
   const selectedCount = selectedCardIds.length
+  const isSelecting = selectionMode || selectedCount > 0
 
   if (cards.length === 0) {
     return (
@@ -70,28 +68,55 @@ export function CreditCardList({
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold tracking-tight text-text-primary">Meus cartões</h2>
           <p className="text-xs text-text-tertiary">
-            Clique para selecionar e abrir os detalhes ou comparar faturas
+            {isSelecting
+              ? 'Selecione 2 ou mais cartões para comparar faturas'
+              : 'Clique em um cartão para abrir a fatura ou use Selecionar para comparar'}
           </p>
         </div>
-        {onManage && (
-          <button
-            type="button"
-            onClick={onManage}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-text-secondary transition-colors hover:border-accent/40 hover:text-accent"
-          >
-            <Plus size={13} strokeWidth={2.5} />
-            Gerenciar cartões
-          </button>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {cards.length >= 2 && (
+            isSelecting ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectionMode(false)
+                  onShowAll()
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-text-secondary transition-colors hover:border-danger/40 hover:text-danger"
+              >
+                <X size={13} strokeWidth={2.5} />
+                Cancelar
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSelectionMode(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-text-secondary transition-colors hover:border-accent/40 hover:text-accent"
+              >
+                <CheckSquare size={13} strokeWidth={2.2} />
+                Selecionar
+              </button>
+            )
+          )}
+          {onManage && (
+            <button
+              type="button"
+              onClick={onManage}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-text-secondary transition-colors hover:border-accent/40 hover:text-accent"
+            >
+              <Plus size={13} strokeWidth={2.5} />
+              Gerenciar cartões
+            </button>
+          )}
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(168px,196px))] sm:gap-5">
         {cards.map((card, index) => {
           const isSelected = selectedCardIds.includes(card.id)
-          const canOpen = isSelected && selectedCount === 1
 
           return (
             <div
@@ -101,8 +126,8 @@ export function CreditCardList({
             >
               <button
                 type="button"
-                onClick={() => (canOpen ? onOpenCard(card.id) : onToggle(card.id))}
-                aria-pressed={isSelected}
+                onClick={() => (isSelecting ? onToggle(card.id) : onOpenCard(card.id))}
+                aria-pressed={isSelecting ? isSelected : undefined}
                 aria-label={`Cartão ${card.name} — ${formatBRL(card.totalSpent)}`}
                 className="group block w-full cursor-pointer rounded-2xl text-left transition-transform duration-200 ease-out hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2"
               >
@@ -121,8 +146,8 @@ export function CreditCardList({
                     <CardArt card={card} />
                   </span>
 
-                  {/* Overlay "Abrir" no hover quando é o único selecionado */}
-                  {canOpen && (
+                  {/* Overlay "Abrir" no hover no modo normal */}
+                  {!isSelecting && (
                     <span className="pointer-events-none absolute inset-0 flex items-end justify-end p-2.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
                       <span className="inline-flex items-center gap-1 rounded-full bg-text-primary/85 px-2.5 py-1 text-[10.5px] font-semibold text-white backdrop-blur-sm">
                         Abrir
@@ -131,17 +156,19 @@ export function CreditCardList({
                     </span>
                   )}
 
-                  {/* Check circular de seleção */}
-                  <span
-                    aria-hidden
-                    className={`pointer-events-none absolute -top-1.5 -right-1.5 flex h-6 w-6 items-center justify-center rounded-full border-2 transition-all duration-200 ease-out ${
-                      isSelected
-                        ? 'scale-100 border-accent bg-accent text-white opacity-100 shadow-md shadow-accent/30'
-                        : 'scale-75 border-white bg-white/85 text-transparent opacity-0 shadow-sm backdrop-blur-sm group-hover:scale-90 group-hover:opacity-100'
-                    }`}
-                  >
-                    <Check size={12} strokeWidth={3.5} />
-                  </span>
+                  {/* Check circular visível apenas no modo de seleção */}
+                  {isSelecting && (
+                    <span
+                      aria-hidden
+                      className={`pointer-events-none absolute -top-1.5 -right-1.5 flex h-6 w-6 items-center justify-center rounded-full border-2 transition-all duration-200 ease-out ${
+                        isSelected
+                          ? 'scale-100 border-accent bg-accent text-white opacity-100 shadow-md shadow-accent/30'
+                          : 'scale-90 border-white bg-white/90 text-transparent opacity-100 shadow-sm backdrop-blur-sm'
+                      }`}
+                    >
+                      <Check size={12} strokeWidth={3.5} />
+                    </span>
+                  )}
                 </span>
 
                 {/* Tipografia limpa abaixo do cartão */}
@@ -214,9 +241,11 @@ export function CreditCardList({
         </div>
       )}
 
-      {selectedCount === 1 && (
+      {isSelecting && selectedCount < 2 && (
         <p className="text-center text-[11.5px] text-text-tertiary">
-          Clique no cartão para abrir o painel — ou selecione outro para comparar.
+          {selectedCount === 0
+            ? 'Toque nos cartões que deseja comparar.'
+            : 'Selecione mais um cartão para liberar a comparação.'}
         </p>
       )}
     </div>

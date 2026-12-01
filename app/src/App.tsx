@@ -41,7 +41,52 @@ import { BankIncomeList } from './components/BankIncomeList/BankIncomeList'
 import { CreditCardList } from './components/CreditCardList/CreditCardList'
 import { SidebarCardsSummary } from './components/SidebarCardsSummary/SidebarCardsSummary'
 import { SidebarFinancialSummary } from './components/SidebarFinancialSummary/SidebarFinancialSummary'
-import { getBankSummary, getFixedExpensesTotal, DEFAULT_CARDS, type CreditCardDef, type DashboardBlockId } from './utils/finance'
+import { getBankSummary, getFixedExpensesTotal, DEFAULT_CARDS, DASHBOARD_BLOCKS, type CreditCardDef, type DashboardBlockId } from './utils/finance'
+
+type ActiveView = 'overview' | 'fixed' | 'cards' | 'banks'
+type CardsPanelMode = 'gallery' | 'compare' | 'detail'
+
+const NAV_STATE_STORAGE_KEY = 'hf_nav_state_v1'
+const VALID_VIEWS: readonly ActiveView[] = ['overview', 'fixed', 'cards', 'banks']
+const VALID_CARD_MODES: readonly CardsPanelMode[] = ['gallery', 'compare', 'detail']
+
+interface SavedNavState {
+  activeView: ActiveView
+  selectedCardIds: string[]
+  cardsPanelMode: CardsPanelMode
+  focusedBlock: DashboardBlockId | null
+}
+
+function readSavedNavState(): SavedNavState {
+  const fallback: SavedNavState = {
+    activeView: 'overview',
+    selectedCardIds: [],
+    cardsPanelMode: 'gallery',
+    focusedBlock: null,
+  }
+  try {
+    const raw = localStorage.getItem(NAV_STATE_STORAGE_KEY)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Partial<SavedNavState>
+    const activeView = VALID_VIEWS.includes(parsed.activeView as ActiveView)
+      ? (parsed.activeView as ActiveView)
+      : 'overview'
+    const selectedCardIds = Array.isArray(parsed.selectedCardIds)
+      ? parsed.selectedCardIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : []
+    const cardsPanelMode = VALID_CARD_MODES.includes(parsed.cardsPanelMode as CardsPanelMode)
+      ? (parsed.cardsPanelMode as CardsPanelMode)
+      : 'gallery'
+    const focusedBlock =
+      typeof parsed.focusedBlock === 'string' &&
+      (DASHBOARD_BLOCKS as readonly string[]).includes(parsed.focusedBlock)
+        ? (parsed.focusedBlock as DashboardBlockId)
+        : null
+    return { activeView, selectedCardIds, cardsPanelMode, focusedBlock }
+  } catch {
+    return fallback
+  }
+}
 
 export default function App() {
   const { user, loading, signOut } = useAuth()
@@ -59,12 +104,24 @@ export default function App() {
   const [isMemberManagerOpen, setIsMemberManagerOpen] = useState(false)
   const [isHouseholdOpen, setIsHouseholdOpen] = useState(false)
   const [isProfileOpen, setIsProfileOpen] = useState(false)
-  const [activeView, setActiveView] = useState<'overview' | 'fixed' | 'cards' | 'banks'>('overview')
-  const [selectedCardIds, setSelectedCardIds] = useState<string[]>([])
+  const initialNav = useMemo(() => readSavedNavState(), [])
+  const [activeView, setActiveView] = useState<ActiveView>(initialNav.activeView)
+  const [selectedCardIds, setSelectedCardIds] = useState<string[]>(initialNav.selectedCardIds)
   // Modo do painel de cartões: 'gallery' | 'compare' | 'detail'
   // (detail = CardDashboard de 1 cartão; compare = CardComparison de 2+)
-  const [cardsPanelMode, setCardsPanelMode] = useState<'gallery' | 'compare' | 'detail'>('gallery')
-  const [focusedBlock, setFocusedBlock] = useState<DashboardBlockId | null>(null)
+  const [cardsPanelMode, setCardsPanelMode] = useState<CardsPanelMode>(initialNav.cardsPanelMode)
+  const [focusedBlock, setFocusedBlock] = useState<DashboardBlockId | null>(initialNav.focusedBlock)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        NAV_STATE_STORAGE_KEY,
+        JSON.stringify({ activeView, selectedCardIds, cardsPanelMode, focusedBlock })
+      )
+    } catch {
+      // ignora em ambiente sem storage
+    }
+  }, [activeView, selectedCardIds, cardsPanelMode, focusedBlock])
   const [isNavOpen, setIsNavOpen] = useState(false)
   const [householdId, setHouseholdId] = useState<string | null>(null)
   const [resolvingHousehold, setResolvingHousehold] = useState(false)
