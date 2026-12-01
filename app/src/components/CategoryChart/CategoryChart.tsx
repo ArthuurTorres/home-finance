@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts'
 import { useExpenseStore } from '../../store/useExpenseStore'
-import { getCategorySpending, formatBRL } from '../../utils/finance'
+import { getCategorySpending, getMonthKey, formatBRL } from '../../utils/finance'
 
 // Paleta harmoniosa com o tema do projeto
 const COLORS = [
@@ -22,9 +22,9 @@ export function CategoryChart() {
   const categories = useExpenseStore((s) => s.categories)
 
   const data = useMemo(() => {
-    const month = filters.month && filters.month !== 'all' 
-      ? filters.month 
-      : new Date().toISOString().slice(0, 7)
+    const month = filters.month && filters.month !== 'all'
+      ? filters.month
+      : getMonthKey()
     const spending = getCategorySpending(expenses, month, budgets, categories)
     return spending
       .filter((item) => item.spent > 0)

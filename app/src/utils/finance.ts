@@ -537,7 +537,7 @@ export function getCategorySpending(
   for (const cat of categories) spending[cat] = 0
 
   for (const e of expenses) {
-    if (isCardPrepayment(e)) continue
+    if (e.type === 'income' || isCardPrepayment(e)) continue
     // Recorrentes não pagas são somadas uma única vez via getRecurringProjections abaixo
     if (e.isRecurring && !e.isPaid) continue
     const eMonth = startOfMonth(parseLocalDate(e.date))
@@ -556,8 +556,11 @@ export function getCategorySpending(
     }
   }
 
-  // Adicionar projeções de recorrentes
-  const recurring = getRecurringProjections(expenses, target)
+  // Adicionar projeções de despesas recorrentes (receitas nunca entram em gastos por categoria)
+  const recurring = getRecurringProjections(
+    expenses.filter((e) => e.type !== 'income' && !isCardPrepayment(e)),
+    target
+  )
   for (const r of recurring) {
     if (!(r.category in spending)) spending[r.category] = 0
     spending[r.category] += r.amount

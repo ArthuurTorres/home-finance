@@ -254,6 +254,18 @@ describe('getCategorySpending', () => {
 		const result = getCategorySpending(expenses, '2026-01', { Lazer: 10000 }, ['Lazer'])
 		expect(result[0].over).toBe(true)
 	})
+
+	it('ignora receitas (avulsas e recorrentes como Salário) nos gastos por categoria', () => {
+		const expenses: Expense[] = [
+			{ id: '550e8400-e29b-41d4-a716-446655440031', description: 'Salário', date: '2026-01-05', amount: 400000, dueDay: 5, installments: 1, paidInstallments: 0, isPaid: false, isRecurring: true, category: 'Salário', cardId: 'cash', type: 'income' },
+			{ id: '550e8400-e29b-41d4-a716-446655440032', description: 'Freela', date: '2026-01-15', amount: 100000, dueDay: 15, installments: 1, paidInstallments: 1, isPaid: true, isRecurring: false, category: 'Freela', cardId: 'cash', type: 'income' },
+			{ id: '550e8400-e29b-41d4-a716-446655440033', description: 'Mercado', date: '2026-01-10', amount: 50000, dueDay: 10, installments: 1, paidInstallments: 1, isPaid: true, isRecurring: false, category: 'Alimentação', cardId: 'cash', type: 'expense' },
+		]
+		const result = getCategorySpending(expenses, '2026-01', {}, ['Alimentação'])
+		expect(result.find((c) => c.category === 'Salário')).toBeUndefined()
+		expect(result.find((c) => c.category === 'Freela')).toBeUndefined()
+		expect(result.find((c) => c.category === 'Alimentação')?.spent).toBe(50000)
+	})
 })
 
 describe('exportToJSON / importFromJSON', () => {
