@@ -50,6 +50,12 @@ export function TransactionList() {
     )
   }, [expenses, filters, activeMemberId, activeScope])
 
+  const personalAvatarMember = useMemo(() => {
+    const active = members.find((m) => m.id === activeMemberId)
+    if (active?.avatar) return active
+    return members.find((m) => Boolean(m.avatar)) ?? active ?? members[0] ?? null
+  }, [members, activeMemberId])
+
   const allTags = useMemo(() => {
     const set = new Set<string>()
     for (const e of expenses) for (const t of e.tags ?? []) set.add(t)
@@ -224,7 +230,7 @@ export function TransactionList() {
               ))}
             </>
           )}
-          {activeMemberId && (
+          {activeScope === 'house' && activeMemberId && (
             <button
               onClick={() => setFilter('onlyMine', !filters.onlyMine)}
               aria-pressed={filters.onlyMine}
@@ -254,12 +260,18 @@ export function TransactionList() {
             itemContent={(_index, expense) => {
               const isIncome = expense.type === 'income'
               const isPaid = expense.isPaid
+              // Apenas despesas fixas quitadas recebem estilo riscado; receitas e gastos avulsos não.
+              const isSettledFixed = !isIncome && expense.isRecurring && isPaid
               const installmentValue = expense.installments > 1
- ? Math.round(expense.amount / expense.installments)
- : expense.amount
-              const member = expense.memberId
-                ? members.find((m) => m.id === expense.memberId)
+                ? Math.round(expense.amount / expense.installments)
+                : expense.amount
+              const matchedMember = expense.memberId
+                ? members.find((m) => m.id === expense.memberId) ?? null
                 : null
+              const member =
+                activeScope === 'personal'
+                  ? (matchedMember?.avatar ? matchedMember : personalAvatarMember)
+                  : matchedMember
               const card = cards.find((c) => c.id === expense.cardId) || CARDS.find((c) => c.id === expense.cardId)
 
               return (
@@ -268,13 +280,21 @@ export function TransactionList() {
                     isIncome
                       ? 'bg-green-50/50 hover:bg-green-50 border border-green-100'
                       : 'bg-white hover:bg-nude-50 border border-nude-100'
-                  } ${isPaid ? 'opacity-60' : ''}`}
+                  } ${isSettledFixed ? 'opacity-60' : ''}`}
                 >
                   {/* Avatar do Membro ou Ícone de Tipo */}
                   <div className="flex-shrink-0">
-                    {member ? (
+                    {member?.avatar ? (
                       <div className="w-10 h-10 rounded-full overflow-hidden">
-                        <AvatarIcon type={member.avatar ?? null} />
+                        <AvatarIcon type={member.avatar} />
+                      </div>
+                    ) : member ? (
+                      <div
+                        className="w-10 h-10 rounded-full flex items-center justify-center text-white text-xs font-bold"
+                        style={{ backgroundColor: member.color }}
+                        title={member.name}
+                      >
+                        {member.name.trim().slice(0, 2).toUpperCase()}
                       </div>
                     ) : (
                       <div
@@ -294,7 +314,7 @@ export function TransactionList() {
                     <div className="flex items-center gap-2">
                       <p
                         className={`font-medium truncate ${
-                          isPaid ? 'line-through text-nude-400' : 'text-nude-800'
+                          isSettledFixed ? 'line-through text-nude-400' : 'text-nude-800'
                         }`}
                       >
                         {expense.description}
@@ -358,7 +378,7 @@ export function TransactionList() {
                       className={`font-bold text-sm ${
                         isIncome
                           ? 'text-green-600'
-                          : isPaid
+                          : isSettledFixed
                             ? 'text-nude-400 line-through'
                             : 'text-red-500'
                       }`}

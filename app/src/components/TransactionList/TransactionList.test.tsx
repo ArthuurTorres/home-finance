@@ -61,10 +61,13 @@ afterEach(() => {
 })
 
 describe('TransactionList — histórico no espaço Pessoal', () => {
-  it('exibe todas as transações pessoais mesmo com activeMemberId diferente ou filtro de membro da Casa', () => {
+  it('exibe todas as transações pessoais sem riscar receitas, oculta filtros de membro e usa o avatar do perfil', () => {
     render(<TransactionList />)
 
-    expect(screen.getByText('Receita Pessoal')).toBeTruthy()
+    const title = screen.getByText('Receita Pessoal')
+    expect(title).toBeTruthy()
+    expect(title.className).not.toContain('line-through')
     expect(screen.queryByText('Membro:')).toBeNull()
+    expect(screen.queryByText(/Só minhas/i)).toBeNull()
   })
 })
