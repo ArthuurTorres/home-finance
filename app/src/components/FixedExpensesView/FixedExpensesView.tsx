@@ -1,18 +1,39 @@
 import { useMemo, useState } from 'react'
 import { subMonths, startOfMonth } from 'date-fns'
 import { useExpenseStore } from '../../store/useExpenseStore'
-import { formatBRL, parseBRL, getFixedExpensesTotal } from '../../utils/finance'
+import { formatBRL, getMonthKey, monthKeyOf, parseBRL, getFixedExpensesTotal } from '../../utils/finance'
 import type { Expense } from '../../utils/finance'
+import { BankPickerModal } from '../BankPickerModal/BankPickerModal'
+import { PayFixedExpenseModal } from '../PayFixedExpenseModal/PayFixedExpenseModal'
 
 export function FixedExpensesView() {
   const expenses = useExpenseStore((s) => s.expenses)
   const cards = useExpenseStore((s) => s.cards)
+  const banks = useExpenseStore((s) => s.banks)
+  const members = useExpenseStore((s) => s.members)
+  const activeMemberId = useExpenseStore((s) => s.activeMemberId)
+  const activeScope = useExpenseStore((s) => s.activeScope)
   const updateExpense = useExpenseStore((s) => s.updateExpense)
+  const togglePaid = useExpenseStore((s) => s.togglePaid)
   const addExpense = useExpenseStore((s) => s.addExpense)
   const addToast = useExpenseStore((s) => s.addToast)
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
+  const [payingExpense, setPayingExpense] = useState<Expense | null>(null)
+  const [launchingExpense, setLaunchingExpense] = useState<Expense | null>(null)
+
+  const currentMonthKey = getMonthKey()
+
+  const launchedInMonth = useMemo(() => {
+    const map = new Map<string, Expense>()
+    for (const e of expenses) {
+      if (!e.isRecurring && e.type !== 'income' && monthKeyOf(e.date) === currentMonthKey) {
+        map.set(e.description, e)
+      }
+    }
+    return map
+  }, [expenses, currentMonthKey])
 
   const fixedExpenses = useMemo(() => {
     return expenses
@@ -24,9 +45,18 @@ export function FixedExpensesView() {
     return fixedExpenses.reduce((sum, e) => sum + e.amount, 0)
   }, [fixedExpenses])
 
-  const getCardName = (cardId: string) => {
-    if (cardId === 'cash') return 'Dinheiro / PIX / Débito'
-    return cards.find((c) => c.id === cardId)?.name || cardId
+  const getPaymentLabel = (expense: Expense) => {
+    if (!expense.isPaid && expense.cardId === 'cash' && !expense.bankId) {
+      return 'Definir ao pagar'
+    }
+    const base =
+      expense.cardId === 'cash'
+        ? expense.bankId
+          ? `Dinheiro/PIX · ${banks.find((b) => b.id === expense.bankId)?.name || 'Conta'}`
+          : 'Dinheiro / PIX / Débito'
+        : cards.find((c) => c.id === expense.cardId)?.name || expense.cardId
+    const payer = expense.memberId ? members.find((m) => m.id === expense.memberId)?.name : null
+    return payer ? `${base} · ${payer}` : base
   }
 
   const handleStartEdit = (expense: Expense) => {
@@ -45,41 +75,51 @@ export function FixedExpensesView() {
     addToast('Valor da despesa fixa atualizado!', 'success')
   }
 
-  const handleGenerateTransaction = (template: Expense) => {
+  const handleRequestLaunch = (template: Expense) => {
+    if (launchedInMonth.has(template.description)) {
+      addToast('Já existe uma transação com este nome neste mês.', 'info')
+      return
+    }
+    setLaunchingExpense(template)
+  }
+
+  const handleConfirmLaunch = (template: Expense, bankId: string) => {
     const now = new Date()
     const year = now.getFullYear()
     const month = String(now.getMonth() + 1).padStart(2, '0')
     // Usa o dia atual para garantir que a transação seja contabilizada no mês vigente
     const day = String(now.getDate()).padStart(2, '0')
     const date = `${year}-${month}-${day}`
-
-    // Verifica se já existe transação idêntica neste mês para evitar duplicidade acidental
-    const alreadyExists = expenses.some(
-      (e) =>
-        !e.isRecurring &&
-        e.description === template.description &&
-        e.date.startsWith(`${year}-${month}`)
-    )
-
-    if (alreadyExists) {
-      addToast('Já existe uma transação com este nome neste mês.', 'info')
-      return
-    }
+    const resolvedScope = template.scope ?? activeScope
+    const resolvedMemberId =
+      template.memberId ??
+      (resolvedScope === 'personal'
+        ? (activeMemberId ?? members[0]?.id ?? undefined)
+        : (activeMemberId ?? undefined))
 
     addExpense({
       description: template.description,
       amount: template.amount,
       category: template.category,
-      cardId: template.cardId,
+      cardId: 'cash',
+      bankId: bankId || undefined,
+      memberId: resolvedMemberId,
+      scope: resolvedScope,
       date,
-      isPaid: false,
+      isPaid: true,
       isRecurring: false,
       type: 'expense',
       installments: 1,
-      paidInstallments: 0,
+      paidInstallments: 1,
       dueDay: Math.min(template.dueDay, 28),
     })
-    addToast(`"${template.description}" lançada em ${month}/${year}!`, 'success')
+    const bankName = banks.find((b) => b.id === bankId)?.name
+    addToast(
+      bankName
+        ? `"${template.description}" lançada e paga via ${bankName}!`
+        : `"${template.description}" lançada e contabilizada como paga!`,
+      'success'
+    )
   }
 
   if (fixedExpenses.length === 0) {
@@ -128,6 +168,8 @@ export function FixedExpensesView() {
           <tbody className="divide-y divide-border/50">
             {fixedExpenses.map((expense) => {
               const isEditing = editingId === expense.id
+              const launchedCopy = launchedInMonth.get(expense.description)
+              const paymentSource = launchedCopy ?? expense
               return (
                 <tr key={expense.id} className="hover:bg-surface/30 transition-colors group">
                   <td className="py-3 px-4">
@@ -144,7 +186,15 @@ export function FixedExpensesView() {
                     </span>
                   </td>
                   <td className="py-3 px-4 hidden sm:table-cell">
-                    <p className="text-text-secondary text-xs truncate max-w-[120px]">{getCardName(expense.cardId)}</p>
+                    <p
+                      className={`text-xs truncate max-w-[180px] ${
+                        !paymentSource.isPaid && paymentSource.cardId === 'cash' && !paymentSource.bankId
+                          ? 'text-text-tertiary italic'
+                          : 'text-text-secondary'
+                      }`}
+                    >
+                      {getPaymentLabel(paymentSource)}
+                    </p>
                   </td>
                   <td className="py-3 px-4 text-right">
                     {isEditing ? (
@@ -198,17 +248,48 @@ export function FixedExpensesView() {
                     )}
                   </td>
                   <td className="py-3 px-4 text-right">
-                    <button
-                      onClick={() => handleGenerateTransaction(expense)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent/10 text-accent text-xs font-medium hover:bg-accent hover:text-white transition-all active:scale-95"
-                      title="Lançar esta despesa no mês atual"
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <line x1="12" y1="5" x2="12" y2="19" />
-                        <line x1="5" y1="12" x2="19" y2="12" />
-                      </svg>
-                      <span className="hidden sm:inline">Lançar</span>
-                    </button>
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      {launchedCopy ? (
+                        <span
+                          className="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-success/10 text-success text-xs font-medium"
+                          title="Já lançada e contabilizada como paga neste mês"
+                        >
+                          Lançada e paga
+                        </span>
+                      ) : expense.isPaid ? (
+                        <button
+                          type="button"
+                          onClick={() => togglePaid(expense.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-success/10 text-success text-xs font-medium hover:bg-success/20 transition-all"
+                          title="Marcada como paga · clique para reabrir"
+                        >
+                          Paga
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setPayingExpense(expense)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-success text-white text-xs font-semibold hover:bg-success/90 transition-all active:scale-95"
+                            title="Registrar pagamento desta despesa fixa"
+                          >
+                            Pagar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRequestLaunch(expense)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent/10 text-accent text-xs font-medium hover:bg-accent hover:text-white transition-all active:scale-95"
+                            title="Escolher banco e lançar paga no mês atual"
+                          >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <line x1="12" y1="5" x2="12" y2="19" />
+                              <line x1="5" y1="12" x2="19" y2="12" />
+                            </svg>
+                            <span className="hidden sm:inline">Lançar</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               )
@@ -216,6 +297,26 @@ export function FixedExpensesView() {
           </tbody>
         </table>
       </div>
+
+      <BankPickerModal
+        isOpen={launchingExpense !== null}
+        description={launchingExpense?.description ?? ''}
+        amount={launchingExpense?.amount ?? 0}
+        onClose={() => setLaunchingExpense(null)}
+        onConfirm={(bankId) => {
+          if (!launchingExpense) return
+          handleConfirmLaunch(launchingExpense, bankId)
+        }}
+      />
+
+      <PayFixedExpenseModal
+        expense={payingExpense}
+        onClose={() => setPayingExpense(null)}
+        onConfirm={(data) => {
+          if (!payingExpense) return
+          updateExpense(payingExpense.id, { isPaid: true, ...data })
+        }}
+      />
 
       {/* Histórico Mensal com Gráfico de Tendência */}
       <FixedHistoryChart expenses={expenses} />

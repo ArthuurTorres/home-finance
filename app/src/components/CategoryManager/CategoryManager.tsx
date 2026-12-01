@@ -2,9 +2,11 @@ import { useState, useRef, useEffect } from 'react'
 import { Tags, Plus, Pencil, Trash2, Check, RotateCcw, GripVertical } from 'lucide-react'
 import { useExpenseStore } from '../../store/useExpenseStore'
 import { createPortal } from 'react-dom'
+import type { TransactionType } from '../../utils/finance'
 import {
   CATEGORY_ICON_CATALOG,
   getCategoryIcon,
+  getCategoryType,
   getIconByKey,
   getIconLabel,
 } from '../../utils/categoryIcons'
@@ -23,8 +25,15 @@ type PickerTarget = { kind: 'new' } | { kind: 'cat'; cat: string }
 export function CategoryManager({ isOpen, onClose }: CategoryManagerProps) {
   const {
     categories, addCategory, removeCategory, renameCategory, reorderCategories,
-    categoryIcons, setCategoryIcon, addToast, expenses,
+    categoryIcons, setCategoryIcon, categoryTypes, setCategoryType, addToast, expenses,
   } = useExpenseStore()
+
+  const [activeTab, setActiveTab] = useState<TransactionType>('expense')
+  const [formType, setFormType] = useState<TransactionType>('expense')
+
+  const expenseCategories = categories.filter((c) => getCategoryType(c, categoryTypes) === 'expense')
+  const incomeCategories = categories.filter((c) => getCategoryType(c, categoryTypes) === 'income')
+  const visibleCategories = activeTab === 'income' ? incomeCategories : expenseCategories
 
   // ── Drag-to-reorder das categorias ──────────────────────────────────────────
   const [dragIndex, setDragIndex] = useState<number | null>(null)
@@ -32,7 +41,13 @@ export function CategoryManager({ isOpen, onClose }: CategoryManagerProps) {
 
   const handleDrop = (targetIndex: number) => {
     if (dragIndex !== null && dragIndex !== targetIndex) {
-      reorderCategories(dragIndex, targetIndex)
+      const fromName = visibleCategories[dragIndex]
+      const toName = visibleCategories[targetIndex]
+      const realFrom = categories.indexOf(fromName)
+      const realTo = categories.indexOf(toName)
+      if (realFrom !== -1 && realTo !== -1) {
+        reorderCategories(realFrom, realTo)
+      }
     }
     setDragIndex(null)
     setOverIndex(null)
@@ -58,7 +73,8 @@ export function CategoryManager({ isOpen, onClose }: CategoryManagerProps) {
       setEditingCat(null)
       setDeleteTarget(null)
       setNewName('')
-      setNewIcon('alimentacao')
+      setNewIcon(activeTab === 'income' ? 'carteira' : 'alimentacao')
+      setFormType(activeTab)
       setRenaming(false)
     }
   }, [isOpen])
@@ -79,19 +95,25 @@ export function CategoryManager({ isOpen, onClose }: CategoryManagerProps) {
         addToast('Essa categoria já existe.', 'error')
         return
       }
-      addCategory(trimmed)
+      addCategory(trimmed, formType)
       setCategoryIcon(trimmed, newIcon)
-      addToast(`"${trimmed}" criada.`, 'success')
+      setActiveTab(formType)
       setNewName('')
-      setNewIcon('alimentacao')
+      setNewIcon(formType === 'income' ? 'carteira' : 'alimentacao')
     } else if (editingCat) {
+      let targetName = editingCat
       if (trimmed !== editingCat) {
         if (categories.some((c) => c.toLowerCase() === trimmed.toLowerCase() && c !== editingCat)) {
           addToast('Já existe uma categoria com esse nome.', 'error')
           return
         }
         renameCategory(editingCat, trimmed)
-        addToast(`"${trimmed}" atualizada.`, 'success')
+        targetName = trimmed
+      }
+      setCategoryType(targetName, formType)
+      setActiveTab(formType)
+      if (trimmed === editingCat) {
+        addToast(`"${targetName}" atualizada.`, 'success')
       }
       setEditingCat(null)
       setRenaming(false)
@@ -104,6 +126,7 @@ export function CategoryManager({ isOpen, onClose }: CategoryManagerProps) {
     setEditName(cat)
     setRenaming(false)
     setNewName(cat)
+    setFormType(getCategoryType(cat, categoryTypes))
     setMode('edit')
   }
 
@@ -243,6 +266,32 @@ export function CategoryManager({ isOpen, onClose }: CategoryManagerProps) {
             </div>
   
             <div>
+              <span className="block text-xs font-medium text-text-secondary mb-1.5 uppercase tracking-wider">
+                Tipo da categoria
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { id: 'expense' as const, label: 'Despesa' },
+                  { id: 'income' as const, label: 'Receita' },
+                ]).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setFormType(opt.id)}
+                    aria-pressed={formType === opt.id}
+                    className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-all ${
+                      formType === opt.id
+                        ? 'border-accent bg-accent/10 text-accent shadow-sm'
+                        : 'border-border bg-surface-muted text-text-secondary hover:border-text-tertiary/40'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
               <label htmlFor="cat-name" className="block text-xs font-medium text-text-secondary mb-1.5 uppercase tracking-wider">
                 Nome
               </label>
@@ -253,7 +302,7 @@ export function CategoryManager({ isOpen, onClose }: CategoryManagerProps) {
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Escape' && cancelEdit()}
-                placeholder="Ex: Alimentação, Transporte..."
+                placeholder={formType === 'income' ? 'Ex: Salário, Freelance...' : 'Ex: Alimentação, Transporte...'}
                 className="w-full px-4 py-2.5 rounded-xl bg-surface-muted border border-border text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent transition-all placeholder:text-text-tertiary"
                 required
               />
@@ -288,30 +337,61 @@ export function CategoryManager({ isOpen, onClose }: CategoryManagerProps) {
         isOpen={isOpen}
         onClose={onClose}
         title="Gerenciar categorias"
-        subtitle={`${categories.length} ${categories.length === 1 ? 'categoria' : 'categorias'}`}
+        subtitle={`${expenseCategories.length} de despesa · ${incomeCategories.length} de receita`}
         accent="#e07a5f"
         icon={<Tags size={20} />}
         footer={
           <button
-            onClick={() => setMode('add')}
+            onClick={() => {
+              setFormType(activeTab)
+              setNewIcon(activeTab === 'income' ? 'carteira' : 'alimentacao')
+              setMode('add')
+            }}
             className="w-full py-2.5 px-4 rounded-xl bg-accent text-white font-semibold hover:bg-accent-hover active:scale-[0.98] transition-all shadow-lg shadow-accent/25 text-sm flex items-center justify-center gap-2"
           >
             <Plus size={16} />
-            Adicionar categoria
+            Adicionar categoria de {activeTab === 'income' ? 'receita' : 'despesa'}
           </button>
         }
       >
-        {categories.length === 0 ? (
+        <div className="mb-4 flex gap-1 rounded-xl bg-surface-muted p-1">
+          {([
+            { id: 'expense' as const, label: 'Despesas', count: expenseCategories.length },
+            { id: 'income' as const, label: 'Receitas', count: incomeCategories.length },
+          ]).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(tab.id)
+                setEditingCat(null)
+                setRenaming(false)
+              }}
+              aria-pressed={activeTab === tab.id}
+              className={`flex-1 rounded-lg py-2 text-xs font-semibold transition-all ${
+                activeTab === tab.id
+                  ? 'bg-surface text-accent shadow-sm'
+                  : 'text-text-tertiary hover:text-text-secondary'
+              }`}
+            >
+              {tab.label} ({tab.count})
+            </button>
+          ))}
+        </div>
+
+        {visibleCategories.length === 0 ? (
           <div className="py-12 text-center">
             <div className="w-16 h-16 rounded-2xl bg-surface-muted mx-auto mb-3 flex items-center justify-center">
               <Tags size={28} className="text-text-tertiary" />
             </div>
-            <p className="text-sm text-text-secondary font-medium">Nenhuma categoria cadastrada</p>
+            <p className="text-sm text-text-secondary font-medium">
+              Nenhuma categoria de {activeTab === 'income' ? 'receita' : 'despesa'} cadastrada
+            </p>
             <p className="text-xs text-text-tertiary mt-1">Adicione a primeira abaixo</p>
           </div>
         ) : (
           <div className="space-y-2">
-            {categories.map((cat, index) => {
+            {visibleCategories.map((cat, index) => {
               const isEditing = editingCat === cat
               const iconKey = categoryIcons[cat] ?? ''
               const IconComp = getCategoryIcon(cat, categoryIcons)
@@ -460,7 +540,10 @@ export function CategoryManager({ isOpen, onClose }: CategoryManagerProps) {
         linkedLabel="lançamentos"
         linkedCount={linkedCount}
         targetLabel="categoria de destino"
-        options={categories.filter((c) => c !== deleteTarget).map((c) => ({
+        options={(visibleCategories.filter((c) => c !== deleteTarget).length > 0
+          ? visibleCategories
+          : categories
+        ).filter((c) => c !== deleteTarget).map((c) => ({
           id: c,
           name: c,
           color: '#9ca3af',

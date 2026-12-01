@@ -6,6 +6,8 @@ import { AvatarIcon } from '../AvatarIcon/AvatarIcon'
 import { ManagerShell } from '../ManagerShell/ManagerShell'
 import { useAuth } from '../../contexts/AuthContext'
 import { getMyProfile, updateMyProfile, updateDisplayName, changeEmail, changePassword } from '../../lib/profile'
+import { syncMyMemberProfile } from '../../lib/onboarding'
+import { supabase } from '../../lib/supabase'
 
 const AVATAR_LABELS: Record<(typeof MEMBER_AVATARS)[number], string> = {
   'male-1': 'Homem, cabelo curto',
@@ -90,11 +92,20 @@ export function ProfileManager({ isOpen, onClose, onReplayTour }: ProfileManager
   }, [isOpen, user?.email])
 
   const handleSave = async () => {
+    const cleanName = name.trim()
     setSaving(true)
     setError(null)
     try {
       await updateMyProfile({ phone: phone.trim() || null, avatar, color })
-      await updateDisplayName(name.trim())
+      if (cleanName) {
+        await updateDisplayName(cleanName)
+        await supabase.auth.updateUser({ data: { display_name: cleanName } }).catch(() => {})
+        await syncMyMemberProfile(undefined, {
+          name: cleanName,
+          color,
+          avatar,
+        })
+      }
       setSaved(true)
       window.setTimeout(() => setSaved(false), 2000)
     } catch (e) {

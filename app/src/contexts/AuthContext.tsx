@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import type { User, Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { buildInviteLink, getPendingInvite } from '../lib/invite';
 
 interface AuthState {
   user: User | null;
@@ -10,7 +11,13 @@ interface AuthState {
 
 interface AuthContextValue extends AuthState {
   signInWithEmail: (email: string, password: string) => Promise<{ error: Error | null }>;
-  signUpWithEmail: (email: string, password: string, displayName: string) => Promise<{ error: Error | null }>;
+  signUpWithEmail: (
+    email: string,
+    password: string,
+    displayName: string
+  ) => Promise<{ error: Error | null; needsEmailConfirmation?: boolean }>;
+  sendEmailValidation: (email: string, displayName?: string) => Promise<{ error: Error | null }>;
+  verifyEmailCode: (email: string, token: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -51,13 +58,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { error: error ? new Error(error.message) : null };
   }, []);
 
+  const getRedirectUrl = () => {
+    if (typeof window === 'undefined') return undefined;
+    const pending = getPendingInvite();
+    if (pending) return buildInviteLink(pending.code, pending.houseName, window.location.origin);
+    return window.location.origin;
+  };
+
   const signUpWithEmail = useCallback(async (email: string, password: string, displayName: string) => {
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
+        emailRedirectTo: getRedirectUrl(),
         data: { display_name: displayName },
       },
+    });
+    return {
+      error: error ? new Error(error.message) : null,
+      needsEmailConfirmation: !error && !data.session,
+    };
+  }, []);
+
+  const sendEmailValidation = useCallback(async (email: string, displayName?: string) => {
+    const cleanName = displayName?.trim();
+    const { error } = await supabase.auth.signInWithOtp({
+      email: email.trim(),
+      options: {
+        shouldCreateUser: true,
+        emailRedirectTo: getRedirectUrl(),
+        ...(cleanName ? { data: { display_name: cleanName } } : {}),
+      },
+    });
+    return { error: error ? new Error(error.message) : null };
+  }, []);
+
+  const verifyEmailCode = useCallback(async (email: string, token: string) => {
+    const { error } = await supabase.auth.verifyOtp({
+      email: email.trim(),
+      token: token.trim(),
+      type: 'email',
     });
     return { error: error ? new Error(error.message) : null };
   }, []);
@@ -67,10 +107,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ ...state, signInWithEmail, signUpWithEmail, signOut }}>
+    <AuthContext.Provider
+      value={{
+        ...state,
+        signInWithEmail,
+        signUpWithEmail,
+        sendEmailValidation,
+        verifyEmailCode,
+        signOut,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
+}
+
+export function useOptionalAuth(): AuthContextValue | undefined {
+  return useContext(AuthContext);
 }
 
 export function useAuth() {

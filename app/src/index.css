@@ -67,13 +67,13 @@
   }
 }
 
-/* Clean card utility */
+/* Clean card utility — raio consistente com SidebarFinancialSummary e ManagerShell */
 .card {
-  @apply bg-surface border border-border rounded-lg shadow-sm;
+  @apply bg-surface border border-border/80 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04)];
 }
 
 .card-muted {
-  @apply bg-surface-muted border border-border rounded-lg;
+  @apply bg-surface-muted border border-border rounded-2xl;
 }
 
 /* Toast animation */
@@ -436,18 +436,28 @@
   animation: money-float 3s ease-in-out infinite;
 }
 
-/* Cartão da galeria: sombra colorida difusa no hover/seleção.
+/* Cartão da galeria: sombra colorida difusa e reflexo no hover/seleção.
    A cor vem do cartão via --card-glow (definida inline). */
 .card-art-tile .card-art-surface {
-  transition: box-shadow 300ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: box-shadow 300ms cubic-bezier(0.16, 1, 0.3, 1), transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .card-art-tile:hover .card-art-surface,
 .card-art-tile.is-selected .card-art-surface {
-  box-shadow: 0 12px 28px -14px var(--card-glow, rgba(16, 24, 40, 0.25));
+  box-shadow: 0 14px 30px -12px var(--card-glow, rgba(16, 24, 40, 0.28));
+}
+.card-art-sheen {
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.22) 48%, rgba(255, 255, 255, 0.04) 56%, transparent 72%);
+  transform: translateX(-110%);
+  transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.group:hover .card-art-sheen,
+.card-art-tile:hover .card-art-sheen {
+  transform: translateX(110%);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card-art-tile .card-art-surface {
+  .card-art-tile .card-art-surface,
+  .card-art-sheen {
     transition: none;
   }
 }

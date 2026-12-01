@@ -25,8 +25,14 @@ getDailySummary,
 	getEssentialityMeta,
 	getBalanceSeverity,
 	getBankSummary,
+	resolveCardBankId,
+	getCardsForBank,
+	getBudgetLimit,
+	getEffectiveMonthBudgets,
+	makeMonthBudgetKey,
 	BALANCE_WARNING_RATIO,
 	type Bank,
+	type CreditCardDef,
 	type Expense,
 } from './finance'
 
@@ -159,6 +165,39 @@ describe('getMonthlySummary', () => {
 		expect(summary.income).toBe(500000)
 		expect(summary.expense).toBe(150000)
 		expect(summary.balance).toBe(350000)
+	})
+
+	it('não duplica despesa fixa de 1500 para 3000 no primeiro mês de vigência', () => {
+		const fixaMesAtual: Expense = {
+			...recurringExpense,
+			date: `${thisMonthDate.slice(0, 7)}-01`,
+			isPaid: false,
+		}
+		const month0 = thisMonthDate.slice(0, 7)
+		const nextMonthDate = new Date(NOW_MONTH.getFullYear(), NOW_MONTH.getMonth() + 1, 1)
+		const month1 = `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}`
+
+		const s0 = getMonthlySummary([fixaMesAtual], month0)
+		const s1 = getMonthlySummary([fixaMesAtual], month1)
+		expect(s0.expense).toBe(150000)
+		expect(s0.balance).toBe(-150000)
+		expect(s1.expense).toBe(150000)
+		expect(s1.balance).toBe(-150000)
+
+		const cats0 = getCategorySpending([fixaMesAtual], month0, {}, ['Moradia'])
+		expect(cats0.find((c) => c.category === 'Moradia')?.spent).toBe(150000)
+
+		// Ao lançar a fixa no mês atual (cópia avulsa paga), não pode contar em dobro no resumo
+		const copiaLancada: Expense = {
+			...fixaMesAtual,
+			id: '550e8400-e29b-41d4-a716-446655440999',
+			isRecurring: false,
+			isPaid: true,
+			cardId: 'cash',
+			bankId: 'inter',
+		}
+		expect(getMonthlySummary([fixaMesAtual, copiaLancada], month0).expense).toBe(150000)
+		expect(getMonthlySummary([fixaMesAtual, copiaLancada], month1).expense).toBe(150000)
 	})
 })
 
@@ -464,6 +503,7 @@ describe('getBankSummary', () => {
 		const result = getBankSummary(banks, incomes, '2026-01')
 		const nubank = result.find((r) => r.bank.id === 'nubank')
 		expect(nubank?.balance).toBe(300000)
+		expect(nubank?.debits).toBe(500000)
 		expect(nubank?.total).toBe(800000)
 	})
 
@@ -547,6 +587,41 @@ describe('getBankSummary', () => {
 		const result = getBankSummary(banks, incomes, '2026-02')
 		const nubank = result.find((r) => r.bank.id === 'nubank')
 		expect(nubank?.balance).toBe(800000)
+	})
+})
+
+describe('resolveCardBankId / getCardsForBank', () => {
+	const banks: Bank[] = [
+		{ id: 'c6-uuid', name: 'C6 Bank', color: '#18181b' },
+		{ id: 'nubank', name: 'Nubank', color: '#820ad1' },
+	]
+
+	it('pareia cartão legado/padrão pelo id ou nome e respeita bankId explícito ou "none"', () => {
+		const cards: CreditCardDef[] = [
+			{ id: 'nubank', name: 'Nubank', color: '#820ad1' },
+			{ id: 'c6-card', name: 'C6 Bank', color: '#18181b' },
+			{ id: 'unlinked', name: 'C6 Bank', color: '#18181b', bankId: 'none' },
+		]
+		expect(resolveCardBankId(cards[0], banks)).toBe('nubank')
+		expect(resolveCardBankId(cards[1], banks)).toBe('c6-uuid')
+		expect(resolveCardBankId(cards[2], banks)).toBeUndefined()
+		expect(getCardsForBank(banks[0], cards, banks).map((c) => c.id)).toEqual(['c6-card'])
+	})
+})
+
+describe('Orçamento mês a mês (getBudgetLimit / getEffectiveMonthBudgets)', () => {
+	it('prioriza limite específico do mês e ignora chaves de outros meses nos alertas', () => {
+		const budgets = {
+			Alimentação: 100000,
+			[makeMonthBudgetKey('2026-11', 'Alimentação')]: 150000,
+			[makeMonthBudgetKey('2026-10', 'Transporte')]: 80000,
+		}
+		expect(getBudgetLimit(budgets, 'Alimentação', '2026-11')).toBe(150000)
+		expect(getBudgetLimit(budgets, 'Alimentação', '2026-12')).toBe(100000)
+		expect(getBudgetLimit(budgets, 'Transporte', '2026-11')).toBe(0)
+
+		const effectiveNov = getEffectiveMonthBudgets(budgets, '2026-11')
+		expect(effectiveNov).toEqual({ Alimentação: 150000 })
 	})
 })
 

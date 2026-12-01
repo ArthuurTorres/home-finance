@@ -87,7 +87,7 @@ export function Projections() {
       name: p.label,
       value: summary.expense / 100,
       income: summary.income / 100,
-      balance: summary.balance,
+      balance: summary.balance / 100,
       severity: getBalanceSeverity(summary.balance, summary.income),
     }
   })

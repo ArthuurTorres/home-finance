@@ -8,6 +8,7 @@ interface SidebarFinancialSummaryProps {
   cardsCount: number
   bankBalance: number
   variableTotal: number
+  monthKey?: string
 }
 
 /**
@@ -21,14 +22,17 @@ export function SidebarFinancialSummary({
   cardsCount,
   bankBalance,
   variableTotal,
+  monthKey,
 }: SidebarFinancialSummaryProps) {
   const outflows = fixedTotal + cardsTotal + variableTotal
   const leftover = bankBalance - outflows
   const leftoverPositive = leftover >= 0
 
-  const monthLabel = new Date()
-    .toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
-    .replace(' de ', '/')
+  const monthLabel = monthKey === 'all'
+    ? 'Todos os meses'
+    : (monthKey ? new Date(`${monthKey}-01T12:00:00`) : new Date())
+        .toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
+        .replace(' de ', '/')
 
   const rows = [
     {
@@ -50,7 +54,7 @@ export function SidebarFinancialSummary({
     {
       icon: <CreditCard size={12} strokeWidth={2.5} />,
       label: 'Fatura dos cartões',
-      sub: `${cardsCount} cartã${cardsCount !== 1 ? 'ões' : ''}`,
+      sub: `${cardsCount} ${cardsCount === 1 ? 'cartão' : 'cartões'}`,
       value: cardsTotal,
       iconWrap: 'bg-accent/10 text-accent',
       valueClass: 'text-text-primary',

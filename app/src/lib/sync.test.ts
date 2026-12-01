@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { db, ranges } = vi.hoisted(() => ({
+const { db, ranges, eqCalls, inCalls, upserts } = vi.hoisted(() => ({
   db: {} as Record<string, unknown[]>,
   ranges: {} as Record<string, Array<[number, number]>>,
+  eqCalls: {} as Record<string, Array<[string, unknown]>>,
+  inCalls: {} as Record<string, Array<[string, unknown[]]>>,
+  upserts: {} as Record<string, unknown[]>,
 }))
 
 vi.mock('./supabase', () => ({
@@ -10,7 +13,19 @@ vi.mock('./supabase', () => ({
     from(table: string) {
       const builder = {
         select: () => builder,
-        eq: () => builder,
+        delete: () => builder,
+        eq: (col: string, val: unknown) => {
+          ;(eqCalls[table] ??= []).push([col, val])
+          return builder
+        },
+        in: (col: string, vals: unknown[]) => {
+          ;(inCalls[table] ??= []).push([col, vals])
+          return Promise.resolve({ error: null })
+        },
+        upsert: (rows: unknown[]) => {
+          ;(upserts[table] ??= []).push(...rows)
+          return Promise.resolve({ error: null })
+        },
         order: () => builder,
         range: (from: number, to: number) => {
           ;(ranges[table] ??= []).push([from, to])
@@ -22,13 +37,17 @@ vi.mock('./supabase', () => ({
   },
 }))
 
-const { fetchSnapshot, applySnapshot, snapshotOf } = await import('./sync')
+const { fetchSnapshot, applySnapshot, snapshotOf, bootstrapSync, pushSnapshot, clearKnownSyncKeys } = await import('./sync')
 const { DEFAULT_CATEGORIES } = await import('../utils/finance')
 const { useExpenseStore } = await import('../store/useExpenseStore')
 
 beforeEach(() => {
+  clearKnownSyncKeys()
   for (const key of Object.keys(db)) delete db[key]
   for (const key of Object.keys(ranges)) delete ranges[key]
+  for (const key of Object.keys(eqCalls)) delete eqCalls[key]
+  for (const key of Object.keys(inCalls)) delete inCalls[key]
+  for (const key of Object.keys(upserts)) delete upserts[key]
 })
 
 describe('fetchSnapshot', () => {
@@ -105,5 +124,46 @@ describe('snapshotOf', () => {
 
     expect(snapshot.householdId).toBe('house-9')
     expect(snapshot.scope).toBe('personal')
+  })
+
+  it('filtra por owner_id no escopo pessoal e inicializa categorias padrão quando vazio', async () => {
+    useExpenseStore.getState().setActiveScope('personal')
+
+    const status = await bootstrapSync('user-42', 'house-9', 'personal')
+
+    expect(status).toBe('empty')
+    expect(eqCalls.expenses).toContainEqual(['owner_id', 'user-42'])
+    expect(eqCalls.banks).toContainEqual(['owner_id', 'user-42'])
+    expect(eqCalls.cards).toContainEqual(['owner_id', 'user-42'])
+    expect(useExpenseStore.getState().categories).toEqual([...DEFAULT_CATEGORIES])
+  })
+
+  it('remove no servidor apenas itens conhecidos que foram deletados localmente', async () => {
+    db.cards = [
+      { id: 'c1', name: 'Nubank', color: '#8A05BE' },
+      { id: 'c2', name: 'Itaú', color: '#FF7A00' },
+    ]
+    await fetchSnapshot('user-1', 'house-1', 'house')
+
+    await pushSnapshot(
+      {
+        householdId: 'house-1',
+        scope: 'house',
+        expenses: [],
+        banks: [],
+        cards: [{ id: 'c1', name: 'Nubank', color: '#8A05BE' }],
+        members: [],
+        goals: [],
+        budgets: {},
+        categories: [],
+        categoryIcons: {},
+        activeMemberId: null,
+        dashboardOrder: [],
+      },
+      'user-1'
+    )
+
+    expect(inCalls.cards).toEqual([['id', ['c2']]])
+    expect(inCalls.expenses).toBeUndefined()
   })
 })

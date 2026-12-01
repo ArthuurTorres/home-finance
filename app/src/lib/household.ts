@@ -11,6 +11,7 @@ export interface Household {
   name: string
   invite_code: string
   owner_id: string
+  owner_name?: string | null
 }
 
 export interface HouseholdMemberInfo {
@@ -39,7 +40,20 @@ export async function fetchMyHousehold(): Promise<Household | null> {
     .single()
 
   if (error) throw error
-  return data
+
+  let ownerName: string | null = null
+  try {
+    const { data: ownerProfile } = await supabase
+      .from('profiles')
+      .select('display_name')
+      .eq('user_id', data.owner_id)
+      .maybeSingle()
+    ownerName = ownerProfile?.display_name ?? null
+  } catch {
+    // perfil opcional
+  }
+
+  return { ...data, owner_name: ownerName }
 }
 
 /** Cria a casa do usuário e devolve o id. */

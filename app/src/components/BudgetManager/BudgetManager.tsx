@@ -1,16 +1,40 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react'
 import { useExpenseStore } from '../../store/useExpenseStore'
-import { formatBRL, getCategorySpending } from '../../utils/finance'
+import {
+  formatBRL,
+  getCategorySpending,
+  getEffectiveMonthBudgets,
+  hasMonthSpecificBudget,
+} from '../../utils/finance'
 import type { CategorySpending } from '../../utils/finance'
-import { getCategoryIcon } from '../../utils/categoryIcons'
+import { getCategoryIcon, getCategoryType } from '../../utils/categoryIcons'
 import { BudgetTooltip } from './BudgetTooltip'
+
+function shiftMonthKey(monthKey: string, delta: -1 | 1): string {
+  const [y, m] = monthKey.split('-').map(Number)
+  const d = new Date(y, m - 1 + delta, 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
 
 interface CategoryBarProps extends CategorySpending {
   onLimitChange: (category: string, value: string) => void
+  recentlySaved: boolean
+  isMonthCustom: boolean
 }
 
 /* ── Barra de categoria com badge de status ── */
-function CategoryBar({ category, spent, limit, percentage, over, onLimitChange, iconKey }: CategoryBarProps & { iconKey?: string }) {
+function CategoryBar({
+  category,
+  spent,
+  limit,
+  percentage,
+  over,
+  onLimitChange,
+  iconKey,
+  recentlySaved,
+  isMonthCustom,
+}: CategoryBarProps & { iconKey?: string }) {
   const Icon = getCategoryIcon(category, iconKey ? { [category]: iconKey } : undefined)
   const statusColor = over
     ? 'from-red-400 to-red-500'
@@ -27,33 +51,41 @@ function CategoryBar({ category, spent, limit, percentage, over, onLimitChange, 
   const statusLabel = over ? 'Acima' : percentage > 80 ? 'Atenção' : 'Ok'
 
   return (
-    <div className="group p-3 rounded-xl bg-white border border-border hover:border-border-strong hover:shadow-sm transition-all duration-200 w-40 shrink-0 snap-start">
+    <div className="group p-3.5 rounded-2xl bg-surface border border-border hover:border-border-strong hover:shadow-sm transition-all duration-200">
       {/* ── Header: ícone + nome + badge ── */}
-      <div className="flex items-start justify-between gap-1 mb-2">
-        <div className="flex items-center gap-1 min-w-0">
-          <Icon className="w-3 h-3 shrink-0 text-accent" strokeWidth={2.5} />
-          <span className="text-[11px] font-semibold text-text-primary leading-tight truncate" title={category}>{category}</span>
+      <div className="flex items-start justify-between gap-1.5 mb-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Icon className="w-3.5 h-3.5 shrink-0 text-accent" strokeWidth={2.5} />
+          <span className="text-xs font-semibold text-text-primary leading-tight truncate" title={category}>{category}</span>
         </div>
-        <span className={`shrink-0 text-[8px] font-bold uppercase tracking-wider px-1 py-0.5 rounded-full border ${statusBadge}`}>
+        <span className={`shrink-0 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full border ${statusBadge}`}>
           {statusLabel}
         </span>
       </div>
 
       {/* ── Valores: gasto / limite ── */}
-      <div className="flex items-baseline gap-1 mb-2">
-        <span className={`text-sm font-display font-bold ${over ? 'text-danger' : 'text-text-primary'}`}>
+      <div className="flex items-baseline gap-1 mb-2.5">
+        <span className={`text-sm font-display font-bold tabular-nums ${over ? 'text-danger' : 'text-text-primary'}`}>
           {formatBRL(spent)}
         </span>
         <span className="text-text-tertiary text-[10px]">/</span>
         <input
           type="text"
           inputMode="numeric"
-          placeholder="—"
+          placeholder="Sem teto"
           aria-label={`Limite de orçamento para ${category}`}
           defaultValue={limit > 0 ? (limit / 100).toFixed(2) : ''}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.currentTarget.blur()
+            }
+          }}
           onBlur={(e) => onLimitChange(category, e.target.value)}
-          className="w-16 text-[11px] font-mono bg-transparent border-b border-border focus:border-accent outline-none text-text-secondary placeholder:text-text-tertiary transition-colors"
+          className="w-20 text-[11px] font-mono tabular-nums bg-transparent border-b border-border focus:border-accent outline-none text-text-secondary placeholder:text-text-tertiary/70 transition-colors"
         />
+        {recentlySaved && (
+          <Check size={12} className="text-success shrink-0 animate-fade-in" aria-label="Limite salvo" />
+        )}
       </div>
 
       {/* ── Barra com gradiente ── */}
@@ -71,8 +103,8 @@ function CategoryBar({ category, spent, limit, percentage, over, onLimitChange, 
         />
       </div>
 
-      {/* ── Footer: % com tooltip gasto vs limite ── */}
-      <div className="mt-1.5 h-3">
+      {/* ── Footer: % + origem (mensal vs padrão) ── */}
+      <div className="mt-1.5 flex items-center justify-between gap-2 h-3.5">
         {over ? (
           <span
             className="relative text-[9px] font-semibold text-danger cursor-help"
@@ -96,6 +128,11 @@ function CategoryBar({ category, spent, limit, percentage, over, onLimitChange, 
         ) : (
           <span className="text-[9px] text-text-tertiary italic">sem teto</span>
         )}
+        {limit > 0 && (
+          <span className={`text-[9px] font-medium ${isMonthCustom ? 'text-accent' : 'text-text-tertiary'}`}>
+            {isMonthCustom ? 'Do mês' : 'Padrão'}
+          </span>
+        )}
       </div>
     </div>
   )
@@ -103,21 +140,48 @@ function CategoryBar({ category, spent, limit, percentage, over, onLimitChange, 
 
 export function BudgetManager() {
   const filters = useExpenseStore((s) => s.filters)
-  const setBudget = useExpenseStore((s) => s.setBudget)
+  const setBudgetForMonth = useExpenseStore((s) => s.setBudgetForMonth)
+  const copyBudgetsFromMonth = useExpenseStore((s) => s.copyBudgetsFromMonth)
   const expenses = useExpenseStore((s) => s.expenses)
   const budgets = useExpenseStore((s) => s.budgets)
   const categories = useExpenseStore((s) => s.categories)
   const categoryIcons = useExpenseStore((s) => s.categoryIcons)
+  const categoryTypes = useExpenseStore((s) => s.categoryTypes)
 
-  const currentMonth = filters.month !== 'all' ? filters.month : new Date().toISOString().slice(0, 7)
+  const expenseCategories = useMemo(
+    () => categories.filter((c) => getCategoryType(c, categoryTypes) === 'expense'),
+    [categories, categoryTypes]
+  )
+
+  const defaultMonth = filters.month !== 'all' ? filters.month : new Date().toISOString().slice(0, 7)
+  const [selectedMonth, setSelectedMonth] = useState(defaultMonth)
+
+  useEffect(() => {
+    if (filters.month !== 'all') setSelectedMonth(filters.month)
+  }, [filters.month])
+
+  const [savedCategory, setSavedCategory] = useState<string | null>(null)
   const spendingData = useMemo<CategorySpending[]>(
-    () => getCategorySpending(expenses, currentMonth, budgets, categories),
-    [expenses, currentMonth, budgets, categories]
+    () => getCategorySpending(expenses, selectedMonth, budgets, expenseCategories),
+    [expenses, selectedMonth, budgets, expenseCategories]
+  )
+
+  const prevMonth = shiftMonthKey(selectedMonth, -1)
+  const prevHasBudgets = useMemo(
+    () => Object.values(getEffectiveMonthBudgets(budgets, prevMonth)).some((v) => v > 0),
+    [budgets, prevMonth]
   )
 
   function handleLimitChange(category: string, value: string) {
-    const cents = Math.round(parseFloat(value.replace(/[^\d]/g, '')) * 100) || 0
-    setBudget(category as any, cents)
+    const normalized = value.replace(',', '.').replace(/[^\d.]/g, '')
+    const cents = Math.round(parseFloat(normalized) * 100) || 0
+    const currentEffective = getCategorySpending(expenses, selectedMonth, budgets, [category])[0]?.limit ?? 0
+    if (currentEffective === cents && hasMonthSpecificBudget(budgets, category, selectedMonth)) return
+    setBudgetForMonth(selectedMonth, category as any, cents)
+    setSavedCategory(category)
+    window.setTimeout(() => {
+      setSavedCategory((cur) => (cur === category ? null : cur))
+    }, 1800)
   }
 
   const totalBudget = spendingData.reduce((acc, d) => acc + d.limit, 0)
@@ -126,51 +190,88 @@ export function BudgetManager() {
 
   return (
     <div className="space-y-5">
-      {/* ── Header com resumo ── */}
-      <div className="flex items-center justify-between">
+      {/* ── Header com seletor mês a mês e resumo ── */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-lg font-display font-semibold text-text-primary">Orçamento por Categoria</h3>
-          <p className="text-[10px] text-text-tertiary mt-0.5">
+          <p className="text-[11px] text-text-tertiary mt-0.5">
             {spendingData.length} categorias ·{' '}
             {overBudgetCount > 0 ? `${overBudgetCount} acima do limite` : 'No limite'}
           </p>
         </div>
-        <div className="text-right">
-          <span className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider">
-            {new Date(`${currentMonth}-01`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}
-          </span>
-          <div className="flex items-center justify-end gap-3 mt-1">
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex items-center rounded-xl border border-border bg-surface-muted/60 p-0.5">
+            <button
+              type="button"
+              onClick={() => setSelectedMonth((m) => shiftMonthKey(m, -1))}
+              aria-label="Mês anterior no orçamento"
+              className="rounded-lg p-1.5 text-text-secondary hover:bg-surface hover:text-text-primary transition-colors"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="px-2.5 text-xs font-semibold capitalize text-text-primary tabular-nums min-w-[110px] text-center">
+              {new Date(`${selectedMonth}-01T12:00:00`).toLocaleDateString('pt-BR', {
+                month: 'short',
+                year: 'numeric',
+              })}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedMonth((m) => shiftMonthKey(m, 1))}
+              aria-label="Próximo mês no orçamento"
+              className="rounded-lg p-1.5 text-text-secondary hover:bg-surface hover:text-text-primary transition-colors"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+
+          {prevHasBudgets && (
+            <button
+              type="button"
+              onClick={() => copyBudgetsFromMonth(prevMonth, selectedMonth)}
+              title="Copiar limites do mês anterior para este mês"
+              className="inline-flex items-center gap-1 rounded-xl border border-border bg-surface px-2.5 py-1.5 text-[11px] font-medium text-text-secondary hover:border-accent/40 hover:text-accent transition-colors"
+            >
+              <Copy size={11} />
+              Copiar mês ant.
+            </button>
+          )}
+
+          <div className="flex items-center gap-3 text-right">
             <div>
               <span className="text-[9px] text-text-tertiary block">Gasto</span>
-              <span className="text-sm font-display font-bold text-text-primary">{formatBRL(totalSpent)}</span>
+              <span className="text-sm font-display font-bold text-text-primary tabular-nums">{formatBRL(totalSpent)}</span>
             </div>
             {totalBudget > 0 && (
               <div>
                 <span className="text-[9px] text-text-tertiary block">Orçamento</span>
-                <span className="text-sm font-display font-bold text-text-secondary">{formatBRL(totalBudget)}</span>
+                <span className="text-sm font-display font-bold text-text-secondary tabular-nums">{formatBRL(totalBudget)}</span>
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {/* ── Faixa horizontal de categorias com scrollbar estilizada ── */}
-      <div className="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1 snap-x scrollbar-thin">
+      {/* ── Grid responsivo de categorias ── */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
         {spendingData.map(({ category, spent, limit, percentage, over }) => (
           <CategoryBar
-            key={category}
+            key={`${selectedMonth}-${category}-${limit}`}
             category={category}
             spent={spent}
             limit={limit}
             percentage={percentage}
             over={over}
             iconKey={categoryIcons[category]}
+            recentlySaved={savedCategory === category}
+            isMonthCustom={hasMonthSpecificBudget(budgets, category, selectedMonth)}
             onLimitChange={handleLimitChange}
           />
         ))}
       </div>
-      <p className="text-[10px] text-text-tertiary mt-1">
-        Edite o limite em cada categoria e acompanhe o gasto real do mês lado a lado.
+      <p className="text-[11px] text-text-tertiary mt-1">
+        Os valores são salvos especificamente para o mês selecionado — alterne entre os meses acima para acompanhar ou ajustar cada período.
       </p>
 
     </div>

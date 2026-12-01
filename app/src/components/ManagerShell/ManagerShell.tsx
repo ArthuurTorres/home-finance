@@ -10,7 +10,7 @@ interface ManagerShellProps {
   icon: ReactNode
   children: ReactNode
   footer?: ReactNode
-  /** largura máxima do diálogo (padrão max-w-lg) */
+  /** largura máxima do diálogo (padrão max-w-xl) */
   maxWidth?: string
 }
 
@@ -27,31 +27,34 @@ export function ManagerShell({
   icon,
   children,
   footer,
-  maxWidth = 'max-w-lg',
+  maxWidth = 'max-w-xl',
 }: ManagerShellProps) {
   const titleId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   const [closing, setClosing] = useState(false)
 
   // Fecha com animação de saída suave antes de desmontar
   const closeWithAnimation = () => {
     if (closing) return
     setClosing(true)
-    setTimeout(onClose, 180)
+    setTimeout(() => onCloseRef.current(), 180)
   }
 
-  // Focus trap + restore focus on close
+  // Focus trap + restore focus on close (apenas na abertura/fechamento, nunca a cada re-render)
   useEffect(() => {
     if (!isOpen) return
 
-    // Save the element that had focus before the modal opened
+    setClosing(false)
     previousFocusRef.current = document.activeElement as HTMLElement | null
 
-    // Move focus into the dialog after render
     requestAnimationFrame(() => {
-      const firstFocusable = dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE)
-      firstFocusable?.focus()
+      if (dialogRef.current && !dialogRef.current.contains(document.activeElement)) {
+        const firstFocusable = dialogRef.current.querySelector<HTMLElement>(FOCUSABLE)
+        firstFocusable?.focus()
+      }
     })
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -85,14 +88,13 @@ export function ManagerShell({
       }
     }
 
-      window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('keydown', handleKeyDown)
 
-      return () => {
-        window.removeEventListener('keydown', handleKeyDown)
-        // Restore focus to the element that triggered the modal
-        previousFocusRef.current?.focus()
-      }
-    }, [isOpen, onClose])
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      previousFocusRef.current?.focus()
+    }
+  }, [isOpen])
 
   if (!isOpen) return null
 

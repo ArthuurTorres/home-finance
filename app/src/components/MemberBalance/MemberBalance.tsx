@@ -61,7 +61,7 @@ export function MemberBalance() {
   const maxExpense = Math.max(...balances.map((b) => b.expense), 1)
 
   return (
-    <section className="card p-6 space-y-5">
+    <section className="card p-6 space-y-5 h-full">
       <div>
         <h3 className="text-sm font-semibold uppercase tracking-wider text-text-secondary">
           Balança por Membro

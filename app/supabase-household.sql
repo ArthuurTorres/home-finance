@@ -481,3 +481,52 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.update_my_password(TEXT) TO authenticated;
+
+-- Prévia pública mínima de um convite (apelido da casa ou "Casa do <dono>" + integrantes)
+-- para recepcionar quem abre o link antes mesmo de fazer login.
+CREATE OR REPLACE FUNCTION public.preview_household_invite(p_code TEXT)
+RETURNS TABLE (id UUID, name TEXT, member_count INT)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+  SELECT
+    h.id,
+    CASE
+      WHEN NULLIF(trim(h.name), '') IS NOT NULL
+       AND lower(trim(h.name)) NOT IN ('minha casa', 'casa')
+        THEN trim(h.name)
+      WHEN NULLIF(trim(COALESCE(p.display_name, u.raw_user_meta_data->>'display_name', split_part(u.email, '@', 1))), '') IS NOT NULL
+        THEN 'Casa do ' || trim(COALESCE(p.display_name, u.raw_user_meta_data->>'display_name', split_part(u.email, '@', 1)))
+      ELSE 'Minha casa'
+    END AS name,
+    count(hm.user_id)::int AS member_count
+  FROM public.households h
+  LEFT JOIN public.household_members hm ON hm.household_id = h.id
+  LEFT JOIN public.profiles p ON p.user_id = h.owner_id
+  LEFT JOIN auth.users u ON u.id = h.owner_id
+  WHERE h.invite_code = upper(trim(p_code))
+  GROUP BY h.id, h.name, p.display_name, u.raw_user_meta_data, u.email
+  LIMIT 1;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.preview_household_invite(TEXT) TO anon, authenticated;
+
+-- Verifica se um e-mail já possui conta para direcionar novos usuários direto
+-- à validação por e-mail (que cria a conta automaticamente ao validar).
+CREATE OR REPLACE FUNCTION public.check_email_registered(p_email TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = auth
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM auth.users
+     WHERE lower(email) = lower(trim(p_email))
+       AND encrypted_password IS NOT NULL
+       AND encrypted_password <> ''
+  );
+$$;
+
+GRANT EXECUTE ON FUNCTION public.check_email_registered(TEXT) TO anon, authenticated;

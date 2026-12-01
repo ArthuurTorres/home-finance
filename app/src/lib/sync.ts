@@ -5,7 +5,8 @@ import {
 } from '../store/useExpenseStore'
 
 import { DEFAULT_CATEGORIES, DEFAULT_DASHBOARD_ORDER, mergeDashboardOrder } from '../utils/finance'
-import type { Expense, Bank, CreditCardDef, Member, SavingsGoal, BudgetMap, Scope } from '../utils/finance'
+import { decodeCategoryIcon, encodeCategoryIcon } from '../utils/categoryIcons'
+import type { Expense, Bank, CreditCardDef, Member, SavingsGoal, BudgetMap, Scope, TransactionType } from '../utils/finance'
 import type { Database } from './supabase.types'
 
 type Tables = Database['public']['Tables']
@@ -21,6 +22,7 @@ export interface Snapshot {
   budgets: BudgetMap
   categories: string[]
   categoryIcons: Record<string, string>
+  categoryTypes?: Record<string, TransactionType>
   activeMemberId: string | null
   dashboardOrder: string[]
   householdId: string
@@ -94,45 +96,90 @@ async function readAll<Row>(
 }
 
 export async function fetchSnapshot(userId: string, householdId: string, scope: Scope): Promise<Snapshot> {
+  const scoped = <T extends { eq: (col: string, val: string) => T }>(q: T): T =>
+    scope === 'personal' ? q.eq('owner_id', userId) : q
+
   const [expenses, banks, cards, members, goals, budgets, categories, prefs] = await Promise.all([
-    readAll((from, to) => supabase.from('expenses').select('*').eq('household_id', householdId).eq('scope', scope).order('date', { ascending: false }).order('id').range(from, to)),
-    readAll((from, to) => supabase.from('banks').select('*').eq('household_id', householdId).eq('scope', scope).order('id').range(from, to)),
-    readAll((from, to) => supabase.from('cards').select('*').eq('household_id', householdId).eq('scope', scope).order('id').range(from, to)),
+    readAll((from, to) => scoped(supabase.from('expenses').select('*').eq('household_id', householdId).eq('scope', scope)).order('date', { ascending: false }).order('id').range(from, to)),
+    readAll((from, to) => scoped(supabase.from('banks').select('*').eq('household_id', householdId).eq('scope', scope)).order('id').range(from, to)),
+    readAll((from, to) => scoped(supabase.from('cards').select('*').eq('household_id', householdId).eq('scope', scope)).order('id').range(from, to)),
     readAll((from, to) => supabase.from('members').select('*').eq('household_id', householdId).order('id').range(from, to)),
-    readAll((from, to) => supabase.from('goals').select('*').eq('household_id', householdId).eq('scope', scope).order('id').range(from, to)),
-    readAll((from, to) => supabase.from('budgets').select('*').eq('household_id', householdId).eq('scope', scope).order('category').order('owner_id').range(from, to)),
-    readAll((from, to) => supabase.from('categories').select('*').eq('household_id', householdId).eq('scope', scope).order('name').order('owner_id').range(from, to)),
+    readAll((from, to) => scoped(supabase.from('goals').select('*').eq('household_id', householdId).eq('scope', scope)).order('id').range(from, to)),
+    readAll((from, to) => scoped(supabase.from('budgets').select('*').eq('household_id', householdId).eq('scope', scope)).order('category').order('owner_id').range(from, to)),
+    readAll((from, to) => scoped(supabase.from('categories').select('*').eq('household_id', householdId).eq('scope', scope)).order('name').order('owner_id').range(from, to)),
     readAll((from, to) => supabase.from('preferences').select('*').eq('user_id', userId).range(from, to)),
   ])
 
   const preference = (prefs as Tables['preferences']['Row'][])[0]
 
+  const categoryRows = categories as Tables['categories']['Row'][]
+  const decodedCategories = categoryRows.map((c) => ({
+    name: c.name,
+    ...decodeCategoryIcon(c.icon),
+  }))
+
+  const mappedCards: CreditCardDef[] = (cards as Array<Tables['cards']['Row'] & {
+    limit_cents?: number | null
+    closing_day?: number | null
+    due_day?: number | null
+    bank_id?: string | null
+  }>).map((c) => ({
+    id: c.id,
+    name: c.name,
+    color: c.color,
+    ...(typeof c.limit_cents === 'number' && c.limit_cents > 0 ? { limitCents: c.limit_cents } : {}),
+    ...(typeof c.closing_day === 'number' && c.closing_day >= 1 ? { closingDay: c.closing_day } : {}),
+    ...(typeof c.due_day === 'number' && c.due_day >= 1 ? { dueDay: c.due_day } : {}),
+    ...(typeof c.bank_id === 'string' && c.bank_id.length > 0 ? { bankId: c.bank_id } : {}),
+  }))
+
+  const mappedExpenses = (expenses as ExpenseRow[]).map(rowToExpense)
+  const mappedBanks = (banks as Tables['banks']['Row'][]).map((b) => ({ id: b.id, name: b.name, color: b.color }))
+  const mappedMembers = (members as Tables['members']['Row'][]).map((m) => ({
+    id: m.id,
+    name: m.name,
+    color: m.color,
+    avatar: (m.avatar as Member['avatar']) ?? undefined,
+    ...(m.user_id ? { userId: m.user_id } : {}),
+  }))
+  const mappedGoals = (goals as Tables['goals']['Row'][]).map((g) => ({
+    id: g.id,
+    name: g.name,
+    targetAmount: g.target_cents,
+    currentAmount: g.current_cents,
+    deadline: g.deadline ?? undefined,
+    color: g.color ?? undefined,
+  }))
+  const mappedBudgets = Object.fromEntries(
+    (budgets as Tables['budgets']['Row'][]).map((b) => [b.category, b.limit_cents])
+  ) as BudgetMap
+  const mappedCategoryNames = decodedCategories.map((c) => c.name)
+
+  recordKnownKeys(householdId, scope, {
+    expenses: mappedExpenses.map((e) => e.id),
+    banks: mappedBanks.map((b) => b.id),
+    cards: mappedCards.map((c) => c.id),
+    goals: mappedGoals.map((g) => g.id),
+    budgets: Object.keys(mappedBudgets),
+    categories: mappedCategoryNames,
+    members: mappedMembers.map((m) => m.id),
+  })
+
   return {
     householdId,
     scope,
-    expenses: (expenses as ExpenseRow[]).map(rowToExpense),
-    banks: (banks as Tables['banks']['Row'][]).map((b) => ({ id: b.id, name: b.name, color: b.color })),
-    cards: (cards as Tables['cards']['Row'][]).map((c) => ({ id: c.id, name: c.name, color: c.color })),
-    members: (members as Tables['members']['Row'][]).map((m) => ({
-      id: m.id,
-      name: m.name,
-      color: m.color,
-      avatar: (m.avatar as Member['avatar']) ?? undefined,
-    })),
-    goals: (goals as Tables['goals']['Row'][]).map((g) => ({
-      id: g.id,
-      name: g.name,
-      targetAmount: g.target_cents,
-      currentAmount: g.current_cents,
-      deadline: g.deadline ?? undefined,
-      color: g.color ?? undefined,
-    })),
-    budgets: Object.fromEntries(
-      (budgets as Tables['budgets']['Row'][]).map((b) => [b.category, b.limit_cents])
-    ) as BudgetMap,
-    categories: (categories as Tables['categories']['Row'][]).map((c) => c.name),
+    expenses: mappedExpenses,
+    banks: mappedBanks,
+    cards: mappedCards,
+    members: mappedMembers,
+    goals: mappedGoals,
+    budgets: mappedBudgets,
+    categories: mappedCategoryNames,
     categoryIcons: Object.fromEntries(
-      (categories as Tables['categories']['Row'][]).filter((c) => c.icon).map((c) => [c.name, c.icon as string])
+      decodedCategories.filter((c) => c.icon).map((c) => [c.name, c.icon as string])
+    ),
+    categoryTypes: Object.fromEntries(
+      decodedCategories.filter((c) => c.type === 'income').map((c) => [c.name, 'income' as const])
     ),
     activeMemberId: preference?.active_member_id ?? null,
     dashboardOrder: mergeDashboardOrder(
@@ -140,6 +187,46 @@ export async function fetchSnapshot(userId: string, householdId: string, scope: 
       DEFAULT_DASHBOARD_ORDER
     ),
   }
+}
+
+// Rastreia IDs já conhecidos do servidor para cada (householdId, scope), evitando que
+// um push apague itens recém-criados por outro integrante da casa em paralelo.
+interface KnownKeys {
+  expenses: Set<string>
+  banks: Set<string>
+  cards: Set<string>
+  goals: Set<string>
+  budgets: Set<string>
+  categories: Set<string>
+  members: Set<string>
+}
+
+const knownKeysByScope = new Map<string, KnownKeys>()
+let supportsCardMeta = true
+let supportsCardBankLink = true
+
+function scopeCacheKey(householdId: string, scope: Scope): string {
+  return `${householdId}:${scope}`
+}
+
+function recordKnownKeys(
+  householdId: string,
+  scope: Scope,
+  keys: { [K in keyof KnownKeys]: string[] }
+): void {
+  knownKeysByScope.set(scopeCacheKey(householdId, scope), {
+    expenses: new Set(keys.expenses),
+    banks: new Set(keys.banks),
+    cards: new Set(keys.cards),
+    goals: new Set(keys.goals),
+    budgets: new Set(keys.budgets),
+    categories: new Set(keys.categories),
+    members: new Set(keys.members),
+  })
+}
+
+export function clearKnownSyncKeys(): void {
+  knownKeysByScope.clear()
 }
 
 // ── Escrita ─────────────────────────────────────────────────────────────────
@@ -164,17 +251,33 @@ async function upsertAll<T>(table: keyof Tables, rows: T[]) {
   }
 }
 
-async function prune(table: 'expenses' | 'banks' | 'cards' | 'goals', column: 'id', householdId: string, scope: Scope, ids: string[]) {
-  const query = supabase.from(table).delete().eq('household_id', householdId).eq('scope', scope)
-  const { error } = ids.length ? await query.not(column, 'in', `(${ids.map((id) => `"${id}"`).join(',')})`) : await query
-  if (error) throw new Error(`${table}: ${error.message}`)
-}
+async function pruneDeletedOnly(
+  table: 'expenses' | 'banks' | 'cards' | 'goals' | 'categories' | 'budgets' | 'members',
+  column: 'id' | 'name' | 'category',
+  householdId: string,
+  scope: Scope,
+  userId: string,
+  knownSet: Set<string> | undefined,
+  currentValues: string[]
+) {
+  if (!knownSet || knownSet.size === 0) return
+  const currentSet = new Set(currentValues)
+  const deleted = [...knownSet].filter((v) => !currentSet.has(v))
+  if (deleted.length === 0) return
 
-async function pruneByText(table: 'categories' | 'budgets', column: 'name' | 'category', householdId: string, scope: Scope, values: string[]) {
-  const query = supabase.from(table).delete().eq('household_id', householdId).eq('scope', scope)
-  const { error } = values.length
-    ? await query.not(column, 'in', `(${values.map((v) => `"${v.replace(/"/g, '\\"')}"`).join(',')})`)
-    : await query
+  if (table === 'members') {
+    const { error } = await supabase
+      .from('members')
+      .delete()
+      .eq('household_id', householdId)
+      .in('id', deleted)
+    if (error) throw new Error(`${table}: ${error.message}`)
+    return
+  }
+
+  let query = supabase.from(table as 'expenses').delete().eq('household_id', householdId).eq('scope', scope)
+  if (scope === 'personal') query = query.eq('owner_id', userId)
+  const { error } = await query.in(column, deleted)
   if (error) throw new Error(`${table}: ${error.message}`)
 }
 
@@ -184,10 +287,71 @@ export async function pushSnapshot(snapshot: Snapshot, userId: string): Promise<
 
   await upsertAll('expenses', snapshot.expenses.map((e) => expenseToRow(e, userId, householdId, scope)))
   await upsertAll('banks', snapshot.banks.map((b) => ({ household_id: householdId, scope, id: b.id, name: b.name, color: b.color })))
-  await upsertAll('cards', snapshot.cards.map((c) => ({ household_id: householdId, scope, id: c.id, name: c.name, color: c.color })))
+
+  if (supportsCardMeta) {
+    try {
+      await upsertAll(
+        'cards',
+        snapshot.cards.map((c) => ({
+          household_id: householdId,
+          scope,
+          id: c.id,
+          name: c.name,
+          color: c.color,
+          limit_cents: c.limitCents ?? null,
+          closing_day: c.closingDay ?? null,
+          due_day: c.dueDay ?? null,
+          ...(supportsCardBankLink ? { bank_id: c.bankId ?? null } : {}),
+        }))
+      )
+    } catch (err) {
+      const msg = (err as Error).message
+      if (supportsCardBankLink && msg.includes('bank_id')) {
+        supportsCardBankLink = false
+        try {
+          await upsertAll(
+            'cards',
+            snapshot.cards.map((c) => ({
+              household_id: householdId,
+              scope,
+              id: c.id,
+              name: c.name,
+              color: c.color,
+              limit_cents: c.limitCents ?? null,
+              closing_day: c.closingDay ?? null,
+              due_day: c.dueDay ?? null,
+            }))
+          )
+        } catch (err2) {
+          const msg2 = (err2 as Error).message
+          if (msg2.includes('limit_cents') || msg2.includes('closing_day') || msg2.includes('due_day') || msg2.includes('PGRST204')) {
+            supportsCardMeta = false
+            await upsertAll('cards', snapshot.cards.map((c) => ({ household_id: householdId, scope, id: c.id, name: c.name, color: c.color })))
+          } else {
+            throw err2
+          }
+        }
+      } else if (msg.includes('limit_cents') || msg.includes('closing_day') || msg.includes('due_day') || msg.includes('PGRST204')) {
+        supportsCardMeta = false
+        await upsertAll('cards', snapshot.cards.map((c) => ({ household_id: householdId, scope, id: c.id, name: c.name, color: c.color })))
+      } else {
+        throw err
+      }
+    }
+  } else {
+    await upsertAll('cards', snapshot.cards.map((c) => ({ household_id: householdId, scope, id: c.id, name: c.name, color: c.color })))
+  }
+
   await upsertAll(
     'members',
-    snapshot.members.map((m) => ({ household_id: householdId, id: m.id, name: m.name, color: m.color, avatar: m.avatar ?? null }))
+    snapshot.members.map((m) => ({
+      household_id: householdId,
+      id: m.id,
+      name: m.name,
+      color: m.color,
+      avatar: m.avatar ?? null,
+      ...(m.userId ? { user_id: m.userId } : {}),
+    }))
   )
   await upsertAll(
     'goals',
@@ -208,7 +372,12 @@ export async function pushSnapshot(snapshot: Snapshot, userId: string): Promise<
   )
   await upsertAll(
     'categories',
-    snapshot.categories.map((name) => ({ household_id: householdId, scope, name, icon: snapshot.categoryIcons[name] ?? null }))
+    snapshot.categories.map((name) => ({
+      household_id: householdId,
+      scope,
+      name,
+      icon: encodeCategoryIcon(snapshot.categoryIcons[name], snapshot.categoryTypes?.[name] ?? 'expense'),
+    }))
   )
 
   const { error: prefError } = await supabase.from('preferences').upsert(
@@ -217,24 +386,35 @@ export async function pushSnapshot(snapshot: Snapshot, userId: string): Promise<
   )
   if (prefError) throw new Error(`preferences: ${prefError.message}`)
 
-  // members não tem escopo (são rótulos da casa): só poda quando a casa é o escopo ativo,
-  // senão a lista de um escopo pessoal apagaria as pessoas da casa.
+  const known = knownKeysByScope.get(scopeCacheKey(householdId, scope))
+  const expenseIds = ids(snapshot.expenses)
+  const bankIds = ids(snapshot.banks)
+  const cardIds = ids(snapshot.cards)
+  const goalIds = ids(snapshot.goals)
+  const memberIds = ids(snapshot.members)
+  const budgetCats = Object.keys(snapshot.budgets)
+
+  // members não tem escopo (são rótulos da casa): só poda quando a casa é o escopo ativo.
   if (scope === 'house') {
-    const memberIds = ids(snapshot.members)
-    const { error: membersError } = await supabase
-      .from('members')
-      .delete()
-      .eq('household_id', householdId)
-      .not('id', 'in', `(${memberIds.map((id) => `"${id}"`).join(',')})`)
-    if (membersError) throw new Error(`members: ${membersError.message}`)
+    await pruneDeletedOnly('members', 'id', householdId, scope, userId, known?.members, memberIds)
   }
 
-  await prune('expenses', 'id', householdId, scope, ids(snapshot.expenses))
-  await prune('banks',    'id', householdId, scope, ids(snapshot.banks))
-  await prune('cards',    'id', householdId, scope, ids(snapshot.cards))
-  await prune('goals',    'id', householdId, scope, ids(snapshot.goals))
-  await pruneByText('budgets', 'category', householdId, scope, Object.keys(snapshot.budgets))
-  await pruneByText('categories', 'name', householdId, scope, snapshot.categories)
+  await pruneDeletedOnly('expenses', 'id', householdId, scope, userId, known?.expenses, expenseIds)
+  await pruneDeletedOnly('banks', 'id', householdId, scope, userId, known?.banks, bankIds)
+  await pruneDeletedOnly('cards', 'id', householdId, scope, userId, known?.cards, cardIds)
+  await pruneDeletedOnly('goals', 'id', householdId, scope, userId, known?.goals, goalIds)
+  await pruneDeletedOnly('budgets', 'category', householdId, scope, userId, known?.budgets, budgetCats)
+  await pruneDeletedOnly('categories', 'name', householdId, scope, userId, known?.categories, snapshot.categories)
+
+  recordKnownKeys(householdId, scope, {
+    expenses: expenseIds,
+    banks: bankIds,
+    cards: cardIds,
+    goals: goalIds,
+    budgets: budgetCats,
+    categories: snapshot.categories,
+    members: scope === 'house' ? memberIds : [...(known?.members ?? [])],
+  })
 }
 
 // ── Ponte com a store ───────────────────────────────────────────────────────
@@ -249,6 +429,7 @@ type PersistedState = Pick<
   | 'budgets'
   | 'categories'
   | 'categoryIcons'
+  | 'categoryTypes'
   | 'activeMemberId'
   | 'dashboardOrder'
 >
@@ -264,6 +445,7 @@ export const snapshotOf = (state: PersistedState, householdId: string, scope: Sc
   budgets: state.budgets,
   categories: state.categories,
   categoryIcons: state.categoryIcons,
+  categoryTypes: state.categoryTypes,
   activeMemberId: state.activeMemberId,
   dashboardOrder: state.dashboardOrder,
 })
@@ -272,6 +454,18 @@ export function applySnapshot(snapshot: Snapshot, isScopeChange = false): void {
   const { cards: snapCards, ...rest } = snapshot
   const current = useExpenseStore.getState()
   const snapCardIds = new Set(snapCards.map((c) => c.id))
+  const nextCategoryTypes = snapshot.categoryTypes ?? {}
+  const localCardById = new Map(current.cards.map((c) => [c.id, c]))
+  const hydratedSnapCards = snapCards.map((c) => {
+    const local = localCardById.get(c.id)
+    if (!local) return c
+    return {
+      ...c,
+      ...(c.limitCents === undefined && local.limitCents !== undefined ? { limitCents: local.limitCents } : {}),
+      ...(c.closingDay === undefined && local.closingDay !== undefined ? { closingDay: local.closingDay } : {}),
+      ...(c.dueDay === undefined && local.dueDay !== undefined ? { dueDay: local.dueDay } : {}),
+    }
+  })
 
   if (isScopeChange) {
     // Na troca de escopo, o snapshot do servidor é a fonte única da verdade.
@@ -279,12 +473,13 @@ export function applySnapshot(snapshot: Snapshot, isScopeChange = false): void {
     // deletados no perfil anterior ressurgam.
     useExpenseStore.setState({
       ...rest,
-      cards: snapCards,
+      cards: hydratedSnapCards,
       members: snapshot.members,
       goals: snapshot.goals,
       budgets: snapshot.budgets,
       categories: snapshot.categories.length > 0 ? snapshot.categories : [...DEFAULT_CATEGORIES],
       categoryIcons: snapshot.categoryIcons,
+      categoryTypes: nextCategoryTypes,
       activeMemberId: snapshot.activeMemberId,
       dashboardOrder: snapshot.dashboardOrder,
     })
@@ -295,7 +490,7 @@ export function applySnapshot(snapshot: Snapshot, isScopeChange = false): void {
   // mas adiciona/atualiza cards do servidor que não existem localmente.
   // Isso evita que cartões padrão do servidor reapareçam após o usuário deletá-los.
   const preservedCards = current.cards.filter((c) => !snapCardIds.has(c.id))
-  const mergedCards = [...new Set([...preservedCards, ...snapCards])]
+  const mergedCards = [...new Set([...preservedCards, ...hydratedSnapCards])]
 
   // Categorias: o snapshot do servidor é a fonte da verdade.
   // Se o servidor tem categorias (incluindo array vazio), usa elas.
@@ -317,6 +512,7 @@ export function applySnapshot(snapshot: Snapshot, isScopeChange = false): void {
     budgets: snapshot.budgets,
     categories: finalCategories,
     categoryIcons: snapshot.categoryIcons,
+    categoryTypes: nextCategoryTypes,
     activeMemberId: snapshot.activeMemberId,
     dashboardOrder: snapshot.dashboardOrder,
   })
@@ -334,18 +530,20 @@ const isPristine = (snapshot: Snapshot) =>
  */
 export async function bootstrapSync(userId: string, householdId: string, scope: Scope): Promise<'uploaded' | 'downloaded' | 'empty'> {
   const remote = await fetchSnapshot(userId, householdId, scope)
-  // Troca de escopo quando a store já está em outro escopo (o setActiveScope
-  // reseta os dados locais antes de o fetch resolver).
-  const isScopeChange = useExpenseStore.getState().activeScope !== scope
 
   if (isPristine(remote)) {
     const local = snapshotOf(useExpenseStore.getState(), householdId, scope)
     const hasLocal = local.expenses.length > 0 || local.banks.length > 0 || local.categories.length > 0
-    if (!hasLocal) return 'empty'
+    if (!hasLocal) {
+      // Escopo novo (ex.: Pessoal vazio na primeira abertura) ainda recebe categorias padrão.
+      applySnapshot(remote, true)
+      return 'empty'
+    }
     await pushSnapshot(local, userId)
     return 'uploaded'
   }
 
-  applySnapshot(remote, isScopeChange)
+  // O snapshot do servidor para (householdId, scope) é sempre a fonte da verdade no bootstrap.
+  applySnapshot(remote, true)
   return 'downloaded'
 }

@@ -14,6 +14,14 @@ import {
   type Household,
   type HouseholdMemberInfo,
 } from '../../lib/household'
+import {
+  buildInviteLink,
+  clearPendingInvite,
+  getPendingInvite,
+  hasCustomHouseName,
+  resolveHouseholdDisplayName,
+  type PendingInvite,
+} from '../../lib/invite'
 
 interface HouseholdManagerProps {
   isOpen: boolean
@@ -22,11 +30,12 @@ interface HouseholdManagerProps {
    * `string`: passou a usar essa casa. `null`: saiu e está sem casa.
    */
   onClose: (nextHouseholdId?: string | null) => void
+  onHouseRenamed?: (nextDisplayName: string) => void
 }
 
 const accent = '#C0714E'
 
-export function HouseholdManager({ isOpen, onClose }: HouseholdManagerProps) {
+export function HouseholdManager({ isOpen, onClose, onHouseRenamed }: HouseholdManagerProps) {
   const { user } = useAuth()
   const [household, setHousehold] = useState<Household | null>(null)
   const [members, setMembers] = useState<HouseholdMemberInfo[]>([])
@@ -35,8 +44,10 @@ export function HouseholdManager({ isOpen, onClose }: HouseholdManagerProps) {
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
+  const [createName, setCreateName] = useState('')
   const [nameDraft, setNameDraft] = useState('')
   const [joinCode, setJoinCode] = useState('')
+  const [pendingInvite, setPendingInvite] = useState<PendingInvite | null>(null)
 
   const load = async () => {
     setLoading(true)
@@ -54,7 +65,13 @@ export function HouseholdManager({ isOpen, onClose }: HouseholdManagerProps) {
   }
 
   useEffect(() => {
-    if (isOpen) void load()
+    if (!isOpen) return
+    void load()
+    const pending = getPendingInvite()
+    setPendingInvite(pending)
+    if (pending && !joinCode) {
+      setJoinCode(pending.code)
+    }
   }, [isOpen])
 
   const run = async (action: () => Promise<void>) => {
@@ -70,6 +87,15 @@ export function HouseholdManager({ isOpen, onClose }: HouseholdManagerProps) {
   }
 
   const isOwner = household?.owner_id === user?.id
+  const userNameFallback =
+    (user?.user_metadata?.display_name as string | undefined)?.trim() ||
+    user?.email?.split('@')[0] ||
+    null
+  const ownerName =
+    members.find((m) => m.role === 'owner')?.display_name ??
+    household?.owner_name ??
+    (isOwner || !household ? userNameFallback : null)
+  const displayHouseName = resolveHouseholdDisplayName(household?.name, ownerName)
 
   const copyCode = async () => {
     if (!household) return
@@ -103,23 +129,54 @@ export function HouseholdManager({ isOpen, onClose }: HouseholdManagerProps) {
 
           {!household ? (
             <div className="space-y-4">
-              <p className="text-xs text-text-tertiary leading-relaxed">
-                Você ainda não tem uma casa. Crie a sua ou entre com um código de convite.
-              </p>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    const id = await createHousehold('Minha casa')
-                    await load()
-                    onClose(id)
-                  })
-                }
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-accent text-white text-xs font-semibold hover:bg-accent/90 disabled:opacity-60 transition-colors"
-              >
-                <Home size={14} /> Criar minha casa
-              </button>
+              {pendingInvite ? (
+                <div className="rounded-xl border border-accent/30 bg-accent/8 px-3.5 py-3 space-y-1">
+                  <p className="text-xs font-semibold text-accent">
+                    Convite para {pendingInvite.houseName ? `"${pendingInvite.houseName}"` : 'residência compartilhada'}
+                  </p>
+                  <p className="text-xs text-text-secondary leading-relaxed">
+                    O código já foi preenchido abaixo. Clique em <strong>Entrar</strong> para fazer parte desta residência.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-text-tertiary leading-relaxed">
+                  Você ainda não tem uma casa. Crie a sua ou entre com um código de convite.
+                </p>
+              )}
+              <div className="rounded-xl border border-border p-3 space-y-2">
+                <label
+                  htmlFor="create-house-nickname"
+                  className="text-xs font-medium text-text-primary flex items-center gap-1.5"
+                >
+                  <Home size={13} /> Apelido da casa (opcional)
+                </label>
+                <input
+                  id="create-house-nickname"
+                  value={createName}
+                  onChange={(event) => setCreateName(event.target.value)}
+                  placeholder={`Ex: ${resolveHouseholdDisplayName(null, ownerName)}, Apê 402...`}
+                  maxLength={60}
+                  className="w-full px-2.5 py-2 rounded-lg border border-border bg-surface text-sm focus:outline-none focus:border-accent"
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const nextName =
+                        createName.trim() || resolveHouseholdDisplayName(null, ownerName)
+                      const id = await createHousehold(nextName)
+                      setCreateName('')
+                      onHouseRenamed?.(nextName)
+                      await load()
+                      onClose(id)
+                    })
+                  }
+                  className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-accent text-white text-xs font-semibold hover:bg-accent/90 disabled:opacity-60 transition-colors"
+                >
+                  <Home size={14} /> Criar minha casa
+                </button>
+              </div>
 
               <div className="rounded-xl border border-border p-3 space-y-2">
                 <label className="text-xs font-medium text-text-primary flex items-center gap-1.5">
@@ -131,7 +188,7 @@ export function HouseholdManager({ isOpen, onClose }: HouseholdManagerProps) {
                     onChange={(event) => setJoinCode(event.target.value.toUpperCase())}
                     placeholder="EX: 4F7K2A"
                     maxLength={8}
-                    className="flex-1 px-2.5 py-2 rounded-lg border border-border bg-surface text-sm tracking-widest uppercase focus:outline-none focus:border-accent"
+                    className="flex-1 min-w-0 px-2.5 py-2 rounded-lg border border-border bg-surface text-sm tracking-widest uppercase focus:outline-none focus:border-accent"
                   />
                   <button
                     type="button"
@@ -139,6 +196,8 @@ export function HouseholdManager({ isOpen, onClose }: HouseholdManagerProps) {
                     onClick={() =>
                       void run(async () => {
                         const id = await joinHousehold(joinCode.trim())
+                        clearPendingInvite()
+                        setPendingInvite(null)
                         setJoinCode('')
                         await load()
                         onClose(id)
@@ -154,29 +213,51 @@ export function HouseholdManager({ isOpen, onClose }: HouseholdManagerProps) {
           ) : (
             <>
               <div className="rounded-xl border border-border p-3 space-y-2">
-                <label className="text-[11px] font-medium text-text-tertiary uppercase tracking-wide">
-                  Nome da casa
+                <label
+                  htmlFor="house-nickname-input"
+                  className="text-[11px] font-medium text-text-tertiary uppercase tracking-wide"
+                >
+                  Apelido da casa
                 </label>
                 <div className="flex gap-2">
                   <input
+                    id="house-nickname-input"
                     value={nameDraft}
+                    disabled={!isOwner}
                     onChange={(event) => setNameDraft(event.target.value)}
-                    className="flex-1 px-2.5 py-2 rounded-lg border border-border bg-surface text-sm focus:outline-none focus:border-accent"
+                    placeholder={`Ex: ${resolveHouseholdDisplayName(null, ownerName)}`}
+                    maxLength={60}
+                    className="flex-1 min-w-0 px-2.5 py-2 rounded-lg border border-border bg-surface text-sm focus:outline-none focus:border-accent disabled:opacity-60"
                   />
-                  <button
-                    type="button"
-                    disabled={busy || !nameDraft.trim() || nameDraft === household.name}
-                    onClick={() =>
-                      void run(async () => {
-                        await renameHousehold(nameDraft.trim())
-                        await load()
-                      })
-                    }
-                    className="px-3 py-2 rounded-lg border border-accent/30 text-accent text-xs font-semibold hover:bg-accent/8 disabled:opacity-50 transition-colors"
-                  >
-                    Salvar
-                  </button>
+                  {isOwner && (
+                    <button
+                      type="button"
+                      disabled={busy || !nameDraft.trim() || nameDraft === household.name}
+                      onClick={() =>
+                        void run(async () => {
+                          const trimmed = nameDraft.trim()
+                          await renameHousehold(trimmed)
+                          onHouseRenamed?.(resolveHouseholdDisplayName(trimmed, ownerName))
+                          await load()
+                        })
+                      }
+                      className="px-3 py-2 rounded-lg border border-accent/30 text-accent text-xs font-semibold hover:bg-accent/8 disabled:opacity-50 transition-colors"
+                    >
+                      Salvar
+                    </button>
+                  )}
                 </div>
+                {!hasCustomHouseName(household.name) && (
+                  <p className="text-[11px] text-text-tertiary leading-relaxed">
+                    Sem apelido personalizado — quem for convidado verá como{' '}
+                    <strong>{displayHouseName}</strong>.
+                  </p>
+                )}
+                {!isOwner && (
+                  <p className="text-[11px] text-text-tertiary">
+                    Apenas o dono da casa pode alterar o apelido.
+                  </p>
+                )}
               </div>
 
               <div className="rounded-xl border border-border p-3 space-y-2">
@@ -199,7 +280,11 @@ export function HouseholdManager({ isOpen, onClose }: HouseholdManagerProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      const inviteLink = `${window.location.origin}?join=${encodeURIComponent(household.invite_code)}`
+                      const inviteLink = buildInviteLink(
+                        household.invite_code,
+                        displayHouseName,
+                        window.location.origin
+                      )
                       void navigator.clipboard.writeText(inviteLink)
                       setLinkCopied(true)
                       setTimeout(() => setLinkCopied(false), 2000)
@@ -212,7 +297,7 @@ export function HouseholdManager({ isOpen, onClose }: HouseholdManagerProps) {
                   </button>
                 </div>
                 <p className="text-[11px] text-text-tertiary leading-relaxed">
-                  Quem entrar com este código passa a ver as mesmas transações, bancos e cartões.
+                  Quem abrir o link será recepcionado com o convite de <strong>{displayHouseName}</strong> e entrará direto ao acessar ou criar a conta.
                 </p>
               </div>
 

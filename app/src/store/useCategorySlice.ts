@@ -1,32 +1,39 @@
 import type { StateCreator } from 'zustand'
 import type { ExpenseState } from './useExpenseStore'
 import { DEFAULT_CATEGORIES } from '../utils/finance'
-import type { BudgetMap } from '../utils/finance'
+import type { BudgetMap, TransactionType } from '../utils/finance'
 
 export interface CategorySlice {
   categories: string[]
   categoryIcons: Record<string, string>
-  addCategory: (name: string) => void
+  categoryTypes: Record<string, TransactionType>
+  addCategory: (name: string, type?: TransactionType) => boolean
   removeCategory: (name: string, redirectTo?: string) => void
   renameCategory: (oldName: string, newName: string) => void
   setCategoryIcon: (category: string, iconKey: string) => void
+  setCategoryType: (category: string, type: TransactionType) => void
   reorderCategories: (fromIndex: number, toIndex: number) => void
 }
 
 export const createCategorySlice: StateCreator<ExpenseState, [], [], CategorySlice> = (set, get) => ({
   categories: [...DEFAULT_CATEGORIES],
   categoryIcons: {},
+  categoryTypes: {},
 
-  addCategory: (name) => {
+  addCategory: (name, type = 'expense') => {
     const trimmed = name.trim()
-    if (!trimmed) return
+    if (!trimmed) return false
     const exists = get().categories.some((c) => c.toLowerCase() === trimmed.toLowerCase())
     if (exists) {
       get().addToast('Essa categoria já existe.', 'error')
-      return
+      return false
     }
-    set((s) => ({ categories: [...s.categories, trimmed] }))
+    set((s) => ({
+      categories: [...s.categories, trimmed],
+      categoryTypes: { ...s.categoryTypes, [trimmed]: type },
+    }))
     get().addToast(`Categoria "${trimmed}" criada!`, 'success')
+    return true
   },
 
   removeCategory: (name, redirectTo) => {
@@ -42,6 +49,8 @@ export const createCategorySlice: StateCreator<ExpenseState, [], [], CategorySli
         ? s.expenses.map((e) => (e.category === name ? { ...e, category: redirectTo } : e))
         : s.expenses,
       budgets: Object.fromEntries(Object.entries(s.budgets).filter(([k]) => k !== name)) as BudgetMap,
+      categoryIcons: Object.fromEntries(Object.entries(s.categoryIcons ?? {}).filter(([k]) => k !== name)),
+      categoryTypes: Object.fromEntries(Object.entries(s.categoryTypes ?? {}).filter(([k]) => k !== name)),
     }))
     get().addToast(
       redirectTo
@@ -70,12 +79,21 @@ export const createCategorySlice: StateCreator<ExpenseState, [], [], CategorySli
             Object.entries(s.categoryIcons).map(([k, v]) => (k === oldName ? [trimmed, v] : [k, v]))
           )
         : s.categoryIcons,
+      categoryTypes: s.categoryTypes?.[oldName]
+        ? Object.fromEntries(
+            Object.entries(s.categoryTypes).map(([k, v]) => (k === oldName ? [trimmed, v] : [k, v]))
+          )
+        : s.categoryTypes,
     }))
     get().addToast(`Categoria renomeada para "${trimmed}".`, 'success')
   },
 
   setCategoryIcon: (category, iconKey) => {
     set((s) => ({ categoryIcons: { ...s.categoryIcons, [category]: iconKey } }))
+  },
+
+  setCategoryType: (category, type) => {
+    set((s) => ({ categoryTypes: { ...s.categoryTypes, [category]: type } }))
   },
 
   reorderCategories: (fromIndex, toIndex) => {

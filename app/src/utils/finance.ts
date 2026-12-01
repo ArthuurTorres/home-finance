@@ -53,6 +53,7 @@ export const MemberSchema = z.object({
   name: z.string().min(1),
   color: z.string().min(1),
   avatar: z.enum(MEMBER_AVATARS).nullable().optional(),
+  userId: z.string().uuid().optional(),
 })
 export type Member = z.infer<typeof MemberSchema>
 
@@ -61,6 +62,34 @@ export interface CreditCardDef {
   id: string
   name: string
   color: string
+  limitCents?: number
+  closingDay?: number
+  dueDay?: number
+  /** Banco/conta vinculada ('none' = explicitamente sem vínculo; undefined = usa fallback por id/nome). */
+  bankId?: string
+}
+
+const normalizeInstitution = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+
+/** Retorna o `bankId` efetivo de um cartão (respeita vínculo explícito ou pareia legado/padrão por id/nome). */
+export function resolveCardBankId(card: CreditCardDef, banks: Bank[]): string | undefined {
+  if (card.bankId === 'none') return undefined
+  if (card.bankId) return banks.some((b) => b.id === card.bankId) ? card.bankId : undefined
+  if (card.id === 'cash') return undefined
+  const byId = banks.find((b) => b.id === card.id)
+  if (byId) return byId.id
+  const target = normalizeInstitution(card.name)
+  return banks.find((b) => normalizeInstitution(b.name) === target)?.id
+}
+
+/** Retorna todos os cartões vinculados a um banco. */
+export function getCardsForBank(bank: Bank, cards: CreditCardDef[], allBanks: Bank[]): CreditCardDef[] {
+  return cards.filter((c) => resolveCardBankId(c, allBanks) === bank.id)
 }
 
 // Interface para banco/conta onde a receita é depositada
@@ -127,6 +156,42 @@ export interface MonthlyProjection {
 
 export const BudgetSchema = z.record(z.string(), z.number().int().nonnegative())
 export type BudgetMap = z.infer<typeof BudgetSchema>
+
+/** Chave de orçamento específica de um mês no formato `YYYY-MM::Categoria`. */
+export const makeMonthBudgetKey = (month: string, category: string) => `${month}::${category}`
+
+/**
+ * Resolve o limite de orçamento de uma categoria em um mês específico:
+ * prioriza o limite cadastrado para o mês (`YYYY-MM::Categoria`) e faz fallback
+ * para o limite global (`Categoria`) se existir.
+ */
+export function getBudgetLimit(budgets: BudgetMap, category: string, month: string): number {
+  const monthKey = makeMonthBudgetKey(month, category)
+  if (monthKey in budgets) return budgets[monthKey] ?? 0
+  return budgets[category] ?? 0
+}
+
+/** Retorna apenas os limites efetivos de cada categoria para o mês informado. */
+export function getEffectiveMonthBudgets(budgets: BudgetMap, month: string): Record<string, number> {
+  const effective: Record<string, number> = {}
+  const prefix = `${month}::`
+  for (const [key, value] of Object.entries(budgets)) {
+    if (!key.includes('::')) {
+      effective[key] = value
+    }
+  }
+  for (const [key, value] of Object.entries(budgets)) {
+    if (key.startsWith(prefix)) {
+      effective[key.slice(prefix.length)] = value
+    }
+  }
+  return effective
+}
+
+/** Indica se a categoria possui limite personalizado especificamente para aquele mês. */
+export function hasMonthSpecificBudget(budgets: BudgetMap, category: string, month: string): boolean {
+  return makeMonthBudgetKey(month, category) in budgets
+}
 
 export interface CategorySpending {
   category: Category
@@ -284,7 +349,7 @@ export function getFutureInstallments(expense: Expense): { month: Date; amount: 
   const result: { month: Date; amount: number }[] = []
   if (expense.installments <= 1) return result
 
-  const startDate = startOfMonth(new Date(expense.date))
+  const startDate = startOfMonth(parseLocalDate(expense.date))
 
   for (let i = expense.paidInstallments; i < expense.installments; i++) {
     const monthDate = addMonths(startDate, i)
@@ -332,7 +397,7 @@ export function generateProjections(
           total += match.amount
         }
       } else if (expense.installments <= 1 && !expense.isRecurring) {
-        const expenseMonth = startOfMonth(new Date(expense.date))
+        const expenseMonth = startOfMonth(parseLocalDate(expense.date))
         if (isEqual(expenseMonth, targetMonth)) {
           if (isIncome) {
             income += expense.amount
@@ -383,15 +448,34 @@ export function getCurrentMonthTotal(expenses: Expense[]): number {
 }
 
 // --- Projeção de Despesas Fixas (Recorrentes) ---
+/**
+ * Evita dupla contagem quando uma fixa já foi lançada no mês via "Lançar"
+ * (transação avulsa paga/registrada com mesma descrição e tipo neste mês).
+ */
+function isRecurringLaunchedInMonth(
+  recurring: Expense,
+  expenses: Expense[],
+  monthKey: string
+): boolean {
+  return expenses.some(
+    (other) =>
+      !other.isRecurring &&
+      other.type === recurring.type &&
+      other.description === recurring.description &&
+      monthKeyOf(other.date) === monthKey
+  )
+}
+
 export function getRecurringProjections(
   expenses: Expense[],
   targetMonth: Date
 ): Expense[] {
   const target = startOfMonth(targetMonth)
+  const targetMonthKey = getMonthKey(target)
   return expenses
-    .filter((e) => e.isRecurring && !e.isPaid)
+    .filter((e) => e.isRecurring && !e.isPaid && !isRecurringLaunchedInMonth(e, expenses, targetMonthKey))
     .map((e) => {
-      const originDate = new Date(e.date)
+      const originDate = parseLocalDate(e.date)
       if (isNaN(originDate.getTime())) return null
       const origin = startOfMonth(originDate)
       // Só projeta se o mês alvo for >= mês de origem
@@ -440,7 +524,9 @@ export function getCategorySpending(
   for (const cat of categories) spending[cat] = 0
 
   for (const e of expenses) {
-    const eMonth = startOfMonth(new Date(e.date))
+    // Recorrentes não pagas são somadas uma única vez via getRecurringProjections abaixo
+    if (e.isRecurring && !e.isPaid) continue
+    const eMonth = startOfMonth(parseLocalDate(e.date))
     if (!isEqual(eMonth, target)) continue
 
     // Garante que categorias dinâmicas (não listadas) também sejam contabilizadas
@@ -467,7 +553,7 @@ export function getCategorySpending(
   const allCategories = Array.from(new Set([...categories, ...Object.keys(spending)]))
   return allCategories.map((cat) => {
     const spent = spending[cat] ?? 0
-    const limit = budgets[cat] ?? 0
+    const limit = getBudgetLimit(budgets, cat, month)
     const percentage = limit > 0 ? Math.round((spent / limit) * 100) : 0
     return { category: cat, spent, limit, percentage, over: limit > 0 && spent > limit }
   })
@@ -487,7 +573,9 @@ export function getMonthlySummary(expenses: Expense[], month: string): MonthlySu
   let expense = 0
 
   for (const e of expenses) {
-    const eMonth = startOfMonth(new Date(e.date))
+    // Recorrentes não pagas são somadas uma única vez via getRecurringProjections abaixo
+    if (e.isRecurring && !e.isPaid) continue
+    const eMonth = startOfMonth(parseLocalDate(e.date))
     if (!isEqual(eMonth, target)) continue
     if (e.type === 'income') {
       // Para receitas parceladas, soma a parcela do mês
@@ -548,6 +636,8 @@ export function getBalanceSeverity(balance: number, income: number): BalanceSeve
 export interface BankSummary {
   bank: Bank
   total: number
+  /** Saídas pagas direto desta conta (Pix/débito/fixas pagas; cartão não entra aqui). */
+  debits: number
   /** Saldo em conta: entradas menos gastos pagos direto dela (Pix/débito). */
   balance: number
   percentage: number
@@ -563,7 +653,7 @@ export interface BankSummary {
 export function getBankSummary(banks: Bank[], expenses: Expense[], month: string): BankSummary[] {
   const allMonths = !month || month === 'all'
   const inMonth = (e: Expense) =>
-    allMonths || isEqual(startOfMonth(new Date(e.date)), new Date(`${month}-01T00:00:00`))
+    allMonths || isEqual(startOfMonth(parseLocalDate(e.date)), new Date(`${month}-01T00:00:00`))
 
   const incomes = expenses.filter((e) => e.type === 'income' && inMonth(e))
   // Despesa fixa não paga não debita saldo — o compromisso aparece como projeção;
@@ -573,27 +663,32 @@ export function getBankSummary(banks: Bank[], expenses: Expense[], month: string
   )
 
   const total = incomes.reduce((sum, e) => sum + e.amount, 0)
-  const balanceOf = (bankId?: string) =>
-    incomes.filter((e) => (e.bankId ?? undefined) === bankId).reduce((s, e) => s + e.amount, 0) -
+  const debitsOf = (bankId?: string) =>
     debits.filter((e) => (e.bankId ?? undefined) === bankId).reduce((s, e) => s + e.amount, 0)
 
   const result: BankSummary[] = banks.map((bank) => {
     const bankTx = incomes.filter((e) => e.bankId === bank.id)
+    const bankTotal = bankTx.reduce((s, e) => s + e.amount, 0)
+    const bankDebits = debitsOf(bank.id)
     return {
       bank,
-      total: bankTx.reduce((s, e) => s + e.amount, 0),
-      balance: balanceOf(bank.id),
+      total: bankTotal,
+      debits: bankDebits,
+      balance: bankTotal - bankDebits,
       percentage: 0,
       transactions: bankTx.length,
     }
   })
 
   const unbanked = incomes.filter((e) => !e.bankId)
-  const unbankedBalance = balanceOf(undefined)
-  if (unbanked.length > 0 || unbankedBalance !== 0) {
+  const unbankedTotal = unbanked.reduce((s, e) => s + e.amount, 0)
+  const unbankedDebits = debitsOf(undefined)
+  const unbankedBalance = unbankedTotal - unbankedDebits
+  if (unbanked.length > 0 || unbankedBalance !== 0 || unbankedDebits > 0) {
     result.push({
       bank: { id: 'no-bank', name: 'Sem banco', color: '#9ca3af' },
-      total: unbanked.reduce((s, e) => s + e.amount, 0),
+      total: unbankedTotal,
+      debits: unbankedDebits,
       balance: unbankedBalance,
       percentage: 0,
       transactions: unbanked.length,
@@ -687,6 +782,7 @@ export function getMonthEntries(expenses: Expense[], month: string): MonthEntry[
       const originDate = parseLocalDate(e.date)
       if (isNaN(originDate.getTime())) continue
       if (target.getTime() < startOfMonth(originDate).getTime()) continue
+      if (isRecurringLaunchedInMonth(e, expenses, month)) continue
       entries.push({ expense: e, amount: e.amount })
       continue
     }
@@ -878,7 +974,8 @@ export function getBudgetAlerts(
   }
 
   const alerts: BudgetAlertItem[] = []
-  for (const [category, limit] of Object.entries(budgets)) {
+  const effectiveBudgets = getEffectiveMonthBudgets(budgets, month)
+  for (const [category, limit] of Object.entries(effectiveBudgets)) {
     if (!limit || limit <= 0) continue
     const used = spent[category] ?? 0
     const projected =

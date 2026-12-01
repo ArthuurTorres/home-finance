@@ -3,8 +3,9 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, LineChart, Line, XAx
 import { addMonths, format, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
 import { useExpenseStore } from '../../store/useExpenseStore'
-import { formatBRL, getCategorySpending } from '../../utils/finance'
+import { formatBRL, getCategorySpending, resolveCardBankId } from '../../utils/finance'
 import type { CreditCardDef } from '../../utils/finance'
+import { CardArt } from '../CardArt/CardArt'
 
 const COLORS = [
   '#f97316', '#38bdf8', '#4ade80', '#facc15',
@@ -14,34 +15,36 @@ const COLORS = [
 interface CardDashboardProps {
   card: CreditCardDef
   onBack: () => void
+  onEdit?: (card: CreditCardDef) => void
 }
 
-export function CardDashboard({ card, onBack }: CardDashboardProps) {
+export function CardDashboard({ card, onBack, onEdit }: CardDashboardProps) {
   const expenses = useExpenseStore((s) => s.expenses)
+  const banks = useExpenseStore((s) => s.banks)
   const filters = useExpenseStore((s) => s.filters)
   const budgets = useExpenseStore((s) => s.budgets)
   const categories = useExpenseStore((s) => s.categories)
+  const cardId = card?.id
+  const linkedBank = useMemo(() => {
+    if (!card) return null
+    const bankId = resolveCardBankId(card, banks)
+    return bankId ? banks.find((b) => b.id === bankId) ?? null : null
+  }, [banks, card])
+  const linkedBankBalance = useMemo(() => {
+    if (!linkedBank) return 0
+    return expenses.reduce((acc, e) => {
+      if (e.bankId !== linkedBank.id) return acc
+      if (e.type === 'income') return acc + e.amount
+      if (e.cardId === 'cash' && (!e.isRecurring || e.isPaid)) return acc - e.amount
+      return acc
+    }, 0)
+  }, [expenses, linkedBank])
 
-  // Guard: se card for undefined/null (race condition ou dado corrompido),
-  // renderiza estado vazio em vez de crashar com tela branca
-  if (!card || !card.id) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 text-center">
-        <p className="text-sm text-text-tertiary">Cartão não encontrado.</p>
-        <button
-          onClick={onBack}
-          className="mt-4 px-4 py-2 rounded-lg bg-accent text-white text-sm font-medium hover:bg-accent/90 transition-colors"
-        >
-          Voltar
-        </button>
-      </div>
-    )
-  }
-
-  // Filtra despesas apenas deste cartão
+  // Filtra despesas apenas deste cartão (hooks sempre antes do retorno condicional)
   const cardExpenses = useMemo(() => {
-    return expenses.filter((e) => e.cardId === card.id)
-  }, [expenses, card.id])
+    if (!cardId) return []
+    return expenses.filter((e) => e.cardId === cardId)
+  }, [expenses, cardId])
 
   // Resumo financeiro do cartão (mês atual ou filtro ativo)
   const summary = useMemo(() => {
@@ -112,32 +115,97 @@ export function CardDashboard({ card, onBack }: CardDashboardProps) {
 
   const total = useMemo(() => categoryData.reduce((sum, d) => sum + d.value, 0), [categoryData])
 
+  // Guard: se card for undefined/null (race condition ou dado corrompido),
+  // renderiza estado vazio em vez de crashar com tela branca
+  if (!card || !card.id) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-center">
+        <p className="text-sm text-text-tertiary">Cartão não encontrado.</p>
+        <button
+          onClick={onBack}
+          className="mt-4 px-4 py-2 rounded-lg bg-accent text-white text-sm font-medium hover:bg-accent/90 transition-colors"
+        >
+          Voltar
+        </button>
+      </div>
+    )
+  }
+
+  const limitCents = card.limitCents ?? 0
+  const limitPct = limitCents > 0 ? Math.min(100, (summary.currentMonthTotal / limitCents) * 100) : 0
+  const availableCents = limitCents > 0 ? Math.max(0, limitCents - summary.currentMonthTotal) : 0
+
   return (
     <div className="flex flex-col gap-6 animate-in fade-in duration-300">
       {/* Header do Dashboard do Cartão */}
-      <div className="flex items-center gap-4 mb-2">
-        <button
-          onClick={onBack}
-          className="p-2 rounded-lg hover:bg-border/50 text-text-secondary transition-colors"
-          aria-label="Voltar"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M19 12H5M12 19l-7-7 7-7" />
-          </svg>
-        </button>
-        <div className="flex items-center gap-3">
-          <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold text-sm shadow-sm"
-            style={{ backgroundColor: card.color }}
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-2">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={onBack}
+            className="p-2 rounded-lg hover:bg-border/50 text-text-secondary transition-colors"
+            aria-label="Voltar"
           >
-            {card.name.slice(0, 2).toUpperCase()}
-          </div>
-          <div>
-            <h2 className="text-xl font-bold text-text-primary">{card.name}</h2>
-            <p className="text-xs text-text-tertiary">Dashboard detalhado do cartão</p>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          </button>
+          <div className="flex items-center gap-3.5">
+            <div className="w-32 sm:w-40 shrink-0">
+              <CardArt card={card} flippable />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-text-primary">{card.name}</h2>
+              <p className="text-xs text-text-tertiary">
+                Dashboard detalhado do cartão · clique no cartão para girar
+                {card.closingDay ? ` · Fecha dia ${card.closingDay}` : ''}
+                {card.dueDay ? ` · Vence dia ${card.dueDay}` : ''}
+              </p>
+              {linkedBank && (
+                <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11px] font-medium text-text-secondary tabular-nums">
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: linkedBank.color }} />
+                  Conta vinculada: <strong className="text-text-primary">{linkedBank.name}</strong> · saldo{' '}
+                  <strong className={linkedBankBalance >= summary.currentMonthTotal ? 'text-success' : 'text-danger'}>
+                    {formatBRL(linkedBankBalance)}
+                  </strong>
+                </p>
+              )}
+            </div>
           </div>
         </div>
+        {onEdit && (
+          <button
+            type="button"
+            onClick={() => onEdit(card)}
+            className="rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-text-secondary hover:border-accent/40 hover:text-accent transition-colors"
+          >
+            Editar cartão
+          </button>
+        )}
       </div>
+
+      {limitCents > 0 && (
+        <div className="card p-4 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-text-secondary">
+              Uso do limite ({limitPct.toFixed(0)}%)
+            </span>
+            <span className="tabular-nums text-text-tertiary">
+              {formatBRL(summary.currentMonthTotal)} de {formatBRL(limitCents)} ·{' '}
+              <strong className={availableCents === 0 ? 'text-danger' : 'text-success'}>
+                {formatBRL(availableCents)} disponível
+              </strong>
+            </span>
+          </div>
+          <div className="h-2 w-full rounded-full bg-surface-muted overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${
+                limitPct >= 90 ? 'bg-danger' : limitPct >= 70 ? 'bg-warning' : 'bg-accent'
+              }`}
+              style={{ width: `${limitPct}%` }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Cards de Resumo */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

@@ -86,6 +86,7 @@ export const useExpenseStore = create<ExpenseState>()(
         filters: state.filters,
         budgets: state.budgets,
         goals: state.goals,
+        goalOperations: state.goalOperations,
         categories: state.categories,
         cards: state.cards,
         banks: state.banks,
@@ -93,6 +94,7 @@ export const useExpenseStore = create<ExpenseState>()(
         activeMemberId: state.activeMemberId,
         dashboardOrder: state.dashboardOrder,
         categoryIcons: state.categoryIcons,
+        categoryTypes: state.categoryTypes,
       }),
     }
   )

@@ -1,50 +1,108 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import { Home, Users } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
+import {
+  fetchInvitePreview,
+  getPendingInvite,
+  setPendingInviteHouseName,
+  type PendingInvite,
+} from '../../lib/invite';
 
-type Step = 'welcome' | 'email' | 'password' | 'signup';
+type Step = 'welcome' | 'email' | 'password' | 'verify' | 'signup';
 
 export function LoginScreen() {
-  const { signInWithEmail, signUpWithEmail } = useAuth();
+  const { signInWithEmail, signUpWithEmail, sendEmailValidation, verifyEmailCode } = useAuth();
   const [step, setStep] = useState<Step>('welcome');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [val, setVal] = useState('');
+  const [invite, setInvite] = useState<PendingInvite | null>(() => getPendingInvite());
+  const [memberCount, setMemberCount] = useState<number | null>(null);
 
   const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!invite?.code) return;
+    let cancelled = false;
+    void fetchInvitePreview(invite.code).then((preview) => {
+      if (cancelled || !preview) return;
+      setPendingInviteHouseName(preview.name);
+      setInvite((prev) => (prev ? { ...prev, houseName: preview.name } : prev));
+      setMemberCount(preview.memberCount);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [invite?.code]);
 
   const onChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const v = e.target.value;
     setVal(v);
     if (step === 'email') setEmail(v);
     else if (step === 'password') setPassword(v);
-    else setDisplayName(v);
+    else if (step === 'signup') setDisplayName(v);
+  };
+
+  const startEmailValidation = async (targetEmail: string, nameForAccount?: string) => {
+    setError(null);
+    setInfoMessage(null);
+    setLoading(true);
+    try {
+      const r = await sendEmailValidation(targetEmail, nameForAccount);
+      if (r.error) {
+        const msg = r.error.message.toLowerCase();
+        setError(
+          msg.includes('rate limit')
+            ? 'Muitos envios seguidos. Aguarde um instante ou entre criando uma senha.'
+            : r.error.message
+        );
+      } else {
+        setVal('');
+        setStep('verify');
+        setInfoMessage(
+          `Enviamos uma validação para ${targetEmail}. Clique no link do e-mail ou digite o código recebido — se ainda não tiver cadastro, sua conta será criada automaticamente.`
+        );
+      }
+    } catch {
+      setError('Não foi possível enviar a validação. Verifique sua internet.');
+    }
+    setLoading(false);
   };
 
   const submitEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
     setLoading(true);
     try {
-      const { data, error: err } = await supabase.auth.signInWithPassword({ email, password: '' });
-      if (data?.user) {
-        setStep('password');
-      } else if (err) {
-        const m = err.message.toLowerCase();
-        if (m.includes('email not confirmed')) {
-          setError('Confirme seu e-mail antes de entrar. Verifique sua caixa de entrada.');
-          setStep('password');
-        } else if (m.includes('invalid login') || m.includes('wrong password') || m.includes('bad credentials')) {
-          setStep('password');
-        } else {
-          setStep('signup');
+      const { data: registered, error: checkErr } = await supabase.rpc('check_email_registered', {
+        p_email: email.trim().toLowerCase(),
+      });
+
+      if (!checkErr && typeof registered === 'boolean') {
+        if (!registered) {
+          setLoading(false);
+          await startEmailValidation(email);
+          return;
         }
-      } else {
-        setStep('signup');
+        setVal('');
+        setStep('password');
+        setLoading(false);
+        return;
       }
+
+      // Fallback quando a RPC check_email_registered ainda não está publicada:
+      // no Supabase moderno "Invalid login credentials" vale tanto para senha errada quanto
+      // para e-mail inexistente, então direcionamos para a validação por e-mail (que cria
+      // ou entra automaticamente e ainda oferece "Já tenho senha" logo abaixo).
+      setLoading(false);
+      await startEmailValidation(email);
+      return;
     } catch {
       setError('Não foi possível conectar. Verifique sua internet.');
     }
@@ -55,40 +113,106 @@ export function LoginScreen() {
   const submitPw = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
     setLoading(true);
     const r = await signInWithEmail(email, password);
-    if (r.error) setError(r.error.message);
+    if (r.error) {
+      const m = r.error.message.toLowerCase();
+      if (m.includes('invalid login') || m.includes('wrong password') || m.includes('bad credentials')) {
+        setError(
+          'E-mail ou senha incorretos. Se ainda não tem senha ou entrou antes por código, use "Enviar validação" abaixo.'
+        );
+      } else if (m.includes('email not confirmed')) {
+        setError('Confirme seu e-mail antes de entrar ou clique em "Enviar validação" abaixo.');
+      } else {
+        setError(r.error.message);
+      }
+    }
+    setLoading(false);
+  };
+
+  const submitVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    const r = await verifyEmailCode(email, val);
+    if (r.error) {
+      setError('Código inválido ou expirado. Confira o código ou clique no link enviado para o seu e-mail.');
+    }
     setLoading(false);
   };
 
   const submitSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
     setLoading(true);
-    const r = await signUpWithEmail(email, password, displayName);
-    if (r.error) setError(r.error.message);
+    const r = await signUpWithEmail(email, password, displayName.trim());
+    if (r.error) {
+      const m = r.error.message.toLowerCase();
+      if (m.includes('already registered') || m.includes('already exists')) {
+        setError('Este e-mail já possui conta. Entre com sua senha ou valide pelo e-mail.');
+      } else {
+        setError(r.error.message);
+      }
+    } else if (r.needsEmailConfirmation) {
+      setInfoMessage(
+        `Conta criada! Confirme o link enviado para ${email} e volte aqui para entrar ${
+          invite?.houseName ? `em "${invite.houseName}"` : 'na residência'
+        }.`
+      );
+    }
     setLoading(false);
   };
+
+  const houseName = invite?.houseName;
+  const houseLabel = houseName ? `"${houseName}"` : 'esta residência';
 
   const ph = {
     email: 'seu@email.com ou telefone',
     password: '••••••••',
+    verify: 'Código de 6 dígitos do e-mail',
     signup: 'Como podemos te chamar?',
   };
-  const ti = {
-    welcome: 'Bem-vindo à sua casa',
-    email: 'Bem-vindo à sua casa',
-    password: 'Que bom te ver de volta',
-    signup: 'Vamos montar sua casa',
-  };
-  const sub = {
-    welcome: 'Sua vida financeira organizada em um só lugar',
-    email: 'Digite seu e-mail ou número para começar',
-    password: 'Agora, sua senha secreta',
-    signup: 'Crie sua conta em segundos',
-  };
-  const tp = step === 'password' ? 'password' : step === 'email' ? 'text' : 'text';
-  const onSubmit = step === 'email' ? submitEmail : step === 'password' ? submitPw : submitSignup;
+  const ti = invite
+    ? {
+        welcome: houseName ? `Você foi convidado para ${houseName}` : 'Você foi convidado para uma casa',
+        email: houseName ? `Entrar em ${houseName}` : 'Entrar na residência',
+        password: 'Que bom te ver de volta',
+        verify: 'Valide seu e-mail',
+        signup: houseName ? `Entre em ${houseName}` : 'Entre na residência',
+      }
+    : {
+        welcome: 'Bem-vindo à sua casa',
+        email: 'Bem-vindo à sua casa',
+        password: 'Que bom te ver de volta',
+        verify: 'Valide seu e-mail',
+        signup: 'Vamos montar sua casa',
+      };
+  const sub = invite
+    ? {
+        welcome: 'Você vai fazer parte desta residência para organizar e acompanhar as finanças juntos.',
+        email: `Informe seu e-mail para acessar ou criar sua conta em ${houseLabel}`,
+        password: `Digite sua senha para entrar em ${houseLabel}`,
+        verify: `Ao validar o e-mail, sua conta é criada automaticamente e você já entra em ${houseLabel}`,
+        signup: `Crie sua conta — você já entra direto como integrante de ${houseLabel}`,
+      }
+    : {
+        welcome: 'Sua vida financeira organizada em um só lugar',
+        email: 'Digite seu e-mail ou número para começar',
+        password: 'Agora, sua senha secreta',
+        verify: 'Ao validar seu e-mail, sua conta é criada e conectada automaticamente',
+        signup: 'Crie sua conta em segundos',
+      };
+  const tp = step === 'password' ? 'password' : 'text';
+  const onSubmit =
+    step === 'email'
+      ? submitEmail
+      : step === 'password'
+        ? submitPw
+        : step === 'verify'
+          ? submitVerify
+          : submitSignup;
 
   return (
     <div ref={boxRef} className="min-h-screen flex items-center justify-center overflow-hidden relative bg-surface-muted">
@@ -237,25 +361,67 @@ export function LoginScreen() {
           </g>
         </svg>
 
-        {/* Título e subtítulo */}
-        <h1 className="text-xl font-bold text-[#5c4030] tracking-tight mb-1 text-center">{ti[step]}</h1>
-        <p className="text-xs text-[#8b5e3c]/70 mb-6 text-center">{sub[step]}</p>
-
-        {/* Step welcome: apenas botão Continuar */}
-        {step === 'welcome' && (
-          <button
-            onClick={() => setStep('email')}
-            className="w-full max-w-[280px] py-3 rounded-full bg-[#c4704b] text-white font-medium shadow-md hover:bg-[#b06040] active:scale-[0.98] transition-all text-sm"
-          >
-            Continuar
-          </button>
+        {/* Selo compacto do convite nos passos seguintes */}
+        {invite && step !== 'welcome' && (
+          <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-accent/25 bg-accent/10 px-3 py-1 text-[11px] font-medium text-accent">
+            <Home size={12} className="text-accent" />
+            <span>
+              Convite{houseName ? `: ${houseName}` : ' para residência'} · {invite.code}
+            </span>
+          </div>
         )}
 
-        {/* Steps email/password/signup: input + botão */}
+        {/* Título e subtítulo */}
+        <h1 className="text-xl font-bold text-text-primary tracking-tight mb-1 text-center">{ti[step]}</h1>
+        <p className="text-xs text-text-secondary mb-6 text-center">{sub[step]}</p>
+
+        {/* Step welcome: cartão de recepção do convite (quando veio por link) + botão */}
+        {step === 'welcome' && (
+          <>
+            {invite && (
+              <div className="mb-5 w-full max-w-[320px] rounded-2xl border border-accent/25 bg-surface px-4 py-3.5 text-left shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-accent">
+                    <Home size={13} /> Convite para residência
+                  </span>
+                  <span className="rounded-md bg-surface-muted border border-border px-2 py-0.5 font-mono text-[11px] font-semibold text-text-primary">
+                    {invite.code}
+                  </span>
+                </div>
+                {houseName && (
+                  <p className="mt-1.5 text-sm font-bold text-text-primary">{houseName}</p>
+                )}
+                <p className="mt-1 text-xs leading-relaxed text-text-secondary">
+                  Ao entrar ou criar sua conta, você já entra direto para esta residência e acompanha as despesas compartilhadas — o seu espaço Pessoal continua privado.
+                </p>
+                {memberCount !== null && (
+                  <p className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-medium text-accent">
+                    <Users size={12} />
+                    {memberCount === 1 ? '1 integrante na casa' : `${memberCount} integrantes na casa`}
+                  </p>
+                )}
+              </div>
+            )}
+            <button
+              onClick={() => setStep('email')}
+              className="w-full max-w-[280px] py-3 rounded-full bg-accent text-white font-medium shadow-md shadow-accent/20 hover:bg-accent-hover active:scale-[0.98] transition-all text-sm"
+            >
+              {invite ? 'Aceitar convite e continuar' : 'Continuar'}
+            </button>
+          </>
+        )}
+
+        {/* Steps email/password/verify/signup: input + botão */}
         {step !== 'welcome' && (
           <form onSubmit={onSubmit} className="w-full max-w-[280px] space-y-3">
             <label htmlFor="loginInput" className="sr-only">
-              {step === 'email' ? 'E-mail ou telefone' : step === 'password' ? 'Senha' : 'Seu nome'}
+              {step === 'email'
+                ? 'E-mail ou telefone'
+                : step === 'password'
+                  ? 'Senha'
+                  : step === 'verify'
+                    ? 'Código de validação'
+                    : 'Seu nome'}
             </label>
             <input
               id="loginInput"
@@ -269,10 +435,19 @@ export function LoginScreen() {
               value={val}
               onChange={onChange}
               placeholder={ph[step]}
+              inputMode={step === 'verify' ? 'numeric' : undefined}
               autoComplete={
-                step === 'password' ? 'current-password' : step === 'email' ? 'email' : 'name'
+                step === 'password'
+                  ? 'current-password'
+                  : step === 'email'
+                    ? 'email'
+                    : step === 'verify'
+                      ? 'one-time-code'
+                      : 'name'
               }
-              className="w-full text-center text-base text-[#5c4030] placeholder-[#b8a898]/60 bg-transparent border-0 border-b-2 border-[#d4c4b0] focus:border-[#c4704b] focus:ring-0 focus:outline-none pb-2 transition-colors"
+              className={`w-full text-center text-base text-text-primary placeholder:text-text-tertiary bg-transparent border-0 border-b-2 border-border-strong focus:border-accent focus:ring-0 focus:outline-none pb-2 transition-colors ${
+                step === 'verify' ? 'tracking-[0.25em] font-mono' : ''
+              }`}
               style={{
                 background: 'transparent',
                 boxShadow: 'none',
@@ -280,18 +455,142 @@ export function LoginScreen() {
                 borderRadius: 0,
               }}
             />
+
+            {step === 'signup' && (
+              <>
+                <label htmlFor="signupPasswordInput" className="sr-only">
+                  Crie uma senha
+                </label>
+                <input
+                  id="signupPasswordInput"
+                  type="password"
+                  required
+                  minLength={6}
+                  aria-required="true"
+                  aria-invalid={!!error}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Crie uma senha (mín. 6 caracteres)"
+                  autoComplete="new-password"
+                  className="w-full text-center text-base text-text-primary placeholder:text-text-tertiary bg-transparent border-0 border-b-2 border-border-strong focus:border-accent focus:ring-0 focus:outline-none pb-2 transition-colors"
+                  style={{
+                    background: 'transparent',
+                    boxShadow: 'none',
+                    WebkitAppearance: 'none',
+                    borderRadius: 0,
+                  }}
+                />
+              </>
+            )}
+
             <button
               type="submit"
-              disabled={loading || !val}
-              className="w-full py-3 rounded-full bg-[#c4704b] text-white font-medium shadow-md hover:bg-[#b06040] active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed transition-all text-sm"
+              disabled={loading || !val || (step === 'signup' && password.length < 6)}
+              className="w-full py-3 rounded-full bg-accent text-white font-medium shadow-md shadow-accent/20 hover:bg-accent-hover active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed transition-all text-sm"
             >
-              {loading ? 'Carregando...' : step === 'email' ? 'Continuar' : step === 'password' ? 'Entrar na casa' : 'Criar minha casa'}
+              {loading
+                ? 'Carregando...'
+                : step === 'email'
+                  ? 'Continuar'
+                  : step === 'password'
+                    ? invite
+                      ? 'Entrar na residência'
+                      : 'Entrar na casa'
+                    : step === 'verify'
+                      ? 'Validar e entrar'
+                      : invite
+                        ? 'Criar conta e entrar na casa'
+                        : 'Criar minha casa'}
             </button>
+
+            {step === 'email' && (
+              <button
+                type="button"
+                disabled={loading || !email.trim()}
+                onClick={() => void startEmailValidation(email)}
+                className="w-full text-center text-xs text-text-secondary hover:text-accent disabled:opacity-40 transition-colors pt-1"
+              >
+                Não tem cadastro? Validar e-mail e criar conta automático
+              </button>
+            )}
+
+            {step === 'password' && (
+              <div className="space-y-1.5 pt-1 text-center">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void startEmailValidation(email)}
+                  className="w-full text-center text-xs font-medium text-accent hover:text-accent-hover transition-colors"
+                >
+                  Não tem conta ou prefere validar por e-mail? Enviar validação
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('signup');
+                    setVal('');
+                    setPassword('');
+                    setError(null);
+                    setInfoMessage(null);
+                  }}
+                  className="w-full text-center text-xs text-text-secondary hover:text-accent transition-colors"
+                >
+                  {invite
+                    ? 'Ou criar conta com senha nesta residência'
+                    : 'Ou criar conta com senha'}
+                </button>
+              </div>
+            )}
+
+            {step === 'verify' && (
+              <div className="space-y-1.5 pt-1 text-center">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void startEmailValidation(email)}
+                  className="w-full text-center text-xs font-medium text-accent hover:text-accent-hover transition-colors"
+                >
+                  Reenviar e-mail de validação
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('password');
+                    setVal('');
+                    setPassword('');
+                    setError(null);
+                    setInfoMessage(null);
+                  }}
+                  className="w-full text-center text-xs text-text-secondary hover:text-accent transition-colors"
+                >
+                  Já tenho senha — entrar com minha senha
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('signup');
+                    setVal('');
+                    setPassword('');
+                    setError(null);
+                    setInfoMessage(null);
+                  }}
+                  className="w-full text-center text-xs text-text-secondary hover:text-accent transition-colors"
+                >
+                  Prefiro criar uma senha agora
+                </button>
+              </div>
+            )}
           </form>
         )}
 
+        {infoMessage && (
+          <div role="status" className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs w-full max-w-[280px] text-center">
+            {infoMessage}
+          </div>
+        )}
+
         {error && (
-          <div role="alert" className="mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs w-full max-w-[280px] text-center">
+          <div role="alert" className="mt-3 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs w-full max-w-[280px] text-center">
             {error}
           </div>
         )}
@@ -302,15 +601,17 @@ export function LoginScreen() {
             onClick={() => {
               setStep('welcome');
               setVal('');
+              setPassword('');
               setError(null);
+              setInfoMessage(null);
             }}
-            className="mt-4 text-xs text-[#8b5e3c]/60 hover:text-[#c4704b] transition-colors"
+            className="mt-4 text-xs text-text-tertiary hover:text-accent transition-colors"
           >
             ← Voltar
           </button>
         )}
 
-        <p className="mt-8 text-xs text-[#b8a898]">Seus dados ficam seguros no Supabase</p>
+        <p className="mt-8 text-xs text-text-tertiary">Seus dados ficam seguros no Supabase</p>
       </div>
     </div>
   );

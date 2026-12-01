@@ -11,8 +11,9 @@ const STATUS_STYLE = {
 export function BudgetAlerts() {
   const expenses = useExpenseStore((s) => s.expenses)
   const budgets = useExpenseStore((s) => s.budgets)
+  const filters = useExpenseStore((s) => s.filters)
 
-  const month = getMonthKey(new Date())
+  const month = filters.month !== 'all' ? filters.month : getMonthKey(new Date())
   const alerts = useMemo(
     () => getBudgetAlerts(expenses, budgets, month),
     [expenses, budgets, month]

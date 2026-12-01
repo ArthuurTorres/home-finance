@@ -1,24 +1,29 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Virtuoso } from 'react-virtuoso'
 import { useExpenseStore } from '../../store/useExpenseStore'
 import { formatBRL, CARDS, ESSENTIALITY_OPTIONS, getEssentialityMeta } from '../../utils/finance'
 import type { Expense } from '../../utils/finance'
 import { Pencil, Check, RotateCcw, Trash2 } from 'lucide-react'
 import { AvatarIcon } from '../AvatarIcon/AvatarIcon'
+import { PayFixedExpenseModal } from '../PayFixedExpenseModal/PayFixedExpenseModal'
 
 export function TransactionList() {
   const expenses = useExpenseStore((s) => s.expenses)
   const members = useExpenseStore((s) => s.members)
   const activeMemberId = useExpenseStore((s) => s.activeMemberId)
   const cards = useExpenseStore((s) => s.cards)
+  const banks = useExpenseStore((s) => s.banks)
   const filters = useExpenseStore((s) => s.filters)
   const setFilter = useExpenseStore((s) => s.setFilter)
   const removeExpense = useExpenseStore((s) => s.removeExpense)
   const setEditingId = useExpenseStore((s) => s.setEditingId)
+  const updateExpense = useExpenseStore((s) => s.updateExpense)
   const togglePaid = useExpenseStore((s) => s.togglePaid)
+  const [payingExpense, setPayingExpense] = useState<Expense | null>(null)
 
   const sorted = useMemo(() => {
     const filtered = expenses.filter((e: Expense) => {
+      if (filters.month !== 'all' && !e.date.startsWith(filters.month)) return false
       if (filters.cardId !== 'all' && e.cardId !== filters.cardId) return false
       if (filters.category !== 'all' && e.category !== filters.category) return false
       if (filters.status === 'paid' && !e.isPaid) return false
@@ -319,7 +324,17 @@ export function TransactionList() {
                           🔒 Pessoal
                         </span>
                       )}
-                      {card && (
+                      {expense.isRecurring && !isPaid && !expense.bankId && expense.cardId === 'cash' ? (
+                        <>
+                          <span>•</span>
+                          <span className="italic text-nude-400">Pagamento a definir</span>
+                        </>
+                      ) : expense.cardId === 'cash' && expense.bankId ? (
+                        <>
+                          <span>•</span>
+                          <span>{banks.find((b) => b.id === expense.bankId)?.name || 'Dinheiro/PIX'}</span>
+                        </>
+                      ) : card && (
                         <>
                           <span>•</span>
                           <span className="flex items-center gap-1">
@@ -367,14 +382,14 @@ export function TransactionList() {
                     {/* Marcar como paga só faz sentido em conta fixa: as comuns já nascem pagas */}
                     {expense.isRecurring && (
                       <button
-                        onClick={() => togglePaid(expense.id)}
+                        onClick={() => (isPaid ? togglePaid(expense.id) : setPayingExpense(expense))}
                         className={`p-1.5 rounded-lg transition-colors ${
                           isPaid
                             ? 'text-amber-600 hover:bg-amber-50'
                             : 'text-green-600 hover:bg-green-50'
                         }`}
-                        title={isPaid ? 'Reabrir' : 'Marcar como paga'}
-                        aria-label={isPaid ? 'Reabrir' : 'Marcar como paga'}
+                        title={isPaid ? 'Reabrir' : 'Pagar'}
+                        aria-label={isPaid ? 'Reabrir' : 'Pagar'}
                       >
                         {isPaid ? <RotateCcw size={14} /> : <Check size={14} />}
                       </button>
@@ -395,6 +410,14 @@ export function TransactionList() {
         </div>
       )}
 
+      <PayFixedExpenseModal
+        expense={payingExpense}
+        onClose={() => setPayingExpense(null)}
+        onConfirm={(data) => {
+          if (!payingExpense) return
+          updateExpense(payingExpense.id, { isPaid: true, ...data })
+        }}
+      />
     </div>
   )
 }

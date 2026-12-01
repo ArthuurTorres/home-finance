@@ -1,10 +1,14 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
+import { ArrowDown, ArrowUp, GripVertical, Maximize2 } from 'lucide-react'
 import { DASHBOARD_BLOCK_LABELS } from '../../utils/finance'
 import type { DashboardBlockId } from '../../utils/finance'
 
 /** Elementos que respondem por conta própria dentro de um bloco */
 const INTERACTIVE = 'input, textarea, select, button, a, label, [role="button"], [contenteditable="true"]'
+
+/** Blocos naturalmente horizontais/densos ocupam as duas colunas do Bento Grid */
+const WIDE_BLOCKS = new Set<DashboardBlockId>(['insights', 'projections', 'budget', 'transactions'])
 
 interface DashboardStackProps {
   order: string[]
@@ -14,8 +18,9 @@ interface DashboardStackProps {
 }
 
 /**
- * Empilha os blocos da Visão Geral na ordem salva e permite reordenar
- * arrastando pela alça à esquerda de cada bloco.
+ * Organiza os blocos da Visão Geral em Bento Grid responsivo (2 colunas no desktop).
+ * Blocos estreitos adjacentes pareiam em 2 colunas com altura uniforme; qualquer bloco
+ * que ficaria sozinho em uma linha expande automaticamente para 2 colunas sem deixar buracos.
  */
 export function DashboardStack({ order, onReorder, onBlockClick, blocks }: DashboardStackProps) {
   const [dragging, setDragging] = useState<string | null>(null)
@@ -27,6 +32,36 @@ export function DashboardStack({ order, onReorder, onBlockClick, blocks }: Dashb
     known.includes(id as DashboardBlockId)
   )
   const visible = [...inOrder, ...known.filter((id) => !inOrder.includes(id))]
+
+  // Calcula dinamicamente quais blocos ocupam largura total (2 cols) para evitar espaços vazios:
+  // um bloco compacto solitário entre blocos largos (ou último ímpar da sequência) preenche a linha toda.
+  const fullSpanSet = new Set<DashboardBlockId>()
+  let halfRun: DashboardBlockId[] = []
+  const flushHalfRun = () => {
+    if (halfRun.length % 2 === 1) {
+      fullSpanSet.add(halfRun[halfRun.length - 1])
+    }
+    halfRun = []
+  }
+  for (const id of visible) {
+    if (WIDE_BLOCKS.has(id)) {
+      flushHalfRun()
+      fullSpanSet.add(id)
+    } else {
+      halfRun.push(id)
+    }
+  }
+  flushHalfRun()
+
+  function moveBlock(id: DashboardBlockId, delta: -1 | 1) {
+    const index = visible.indexOf(id)
+    const nextIndex = index + delta
+    if (index === -1 || nextIndex < 0 || nextIndex >= visible.length) return
+    const next = [...visible]
+    next.splice(index, 1)
+    next.splice(nextIndex, 0, id)
+    onReorder(next)
+  }
 
   function handleDrop(e: React.DragEvent, targetId: DashboardBlockId) {
     const sourceId = (e.dataTransfer.getData('text/plain') || dragging) as DashboardBlockId | null
@@ -51,70 +86,109 @@ export function DashboardStack({ order, onReorder, onBlockClick, blocks }: Dashb
   }
 
   return (
-    <div className="space-y-10">
-      {visible.map((id) => (
-        <div
-          key={id}
-          draggable
-          onDragStart={(e) => {
-            setDragging(id)
-            e.dataTransfer.effectAllowed = 'move'
-            e.dataTransfer.setData('text/plain', id)
-          }}
-          onDragEnd={() => {
-            setDragging(null)
-            setOverId(null)
-          }}
-          onDragOver={(e) => {
-            e.preventDefault()
-            if (overId !== id) setOverId(id)
-          }}
-          onDragLeave={() => setOverId((current) => (current === id ? null : current))}
-          onDrop={(e) => {
-            e.preventDefault()
-            handleDrop(e, id)
-          }}
-          className={`group/block relative transition-all duration-200 ${
-            dragging === id
-              ? 'opacity-40 scale-[0.98] shadow-inner'
-              : dragging
-                ? 'opacity-80'
-                : 'opacity-100'
-          } ${
-            overId === id && dragging && dragging !== id
-              ? 'rounded-xl ring-2 ring-accent bg-accent/5'
-              : 'rounded-xl ring-0'
-          }`}
-        >
-          <button
-            type="button"
-            aria-label={`Arrastar bloco ${DASHBOARD_BLOCK_LABELS[id]}`}
-            title="Arrastar para reordenar"
-            className="absolute -left-7 top-3 z-10 p-1.5 rounded-lg text-text-tertiary opacity-100 hover:opacity-100 focus:opacity-100 cursor-grab active:cursor-grabbing hover:bg-surface-hover hover:text-text-primary active:scale-110 transition-all duration-200"
-          >
-            <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
-              <circle cx="7" cy="5" r="1.5" />
-              <circle cx="13" cy="5" r="1.5" />
-              <circle cx="7" cy="10" r="1.5" />
-              <circle cx="13" cy="10" r="1.5" />
-              <circle cx="7" cy="15" r="1.5" />
-              <circle cx="13" cy="15" r="1.5" />
-            </svg>
-          </button>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+      {visible.map((id, index) => {
+        const isWide = fullSpanSet.has(id)
+        const label = DASHBOARD_BLOCK_LABELS[id]
+
+        return (
           <div
-            onClick={(e) => {
-              if (!onBlockClick) return
-              // Clique em controle interno (input, botão de meta, categoria) age no
-              // próprio bloco; só a área livre do card abre a visão detalhada.
-              if ((e.target as HTMLElement).closest(INTERACTIVE)) return
-              onBlockClick(id)
+            key={id}
+            draggable
+            onDragStart={(e) => {
+              setDragging(id)
+              e.dataTransfer.effectAllowed = 'move'
+              e.dataTransfer.setData('text/plain', id)
             }}
-            className={`transition-all duration-300 ${onBlockClick && dragging !== id ? 'cursor-pointer hover:scale-[1.01] hover:shadow-lg hover:border-accent/30 rounded-xl' : ''}`}
+            onDragEnd={() => {
+              setDragging(null)
+              setOverId(null)
+            }}
+            onDragOver={(e) => {
+              e.preventDefault()
+              if (overId !== id) setOverId(id)
+            }}
+            onDragLeave={() => setOverId((current) => (current === id ? null : current))}
+            onDrop={(e) => {
+              e.preventDefault()
+              handleDrop(e, id)
+            }}
+            className={`group/block relative flex flex-col rounded-2xl transition-all duration-200 ${
+              isWide ? 'lg:col-span-2' : ''
+            } ${
+              dragging === id
+                ? 'opacity-40 scale-[0.98] shadow-inner'
+                : dragging
+                  ? 'opacity-80'
+                  : 'opacity-100'
+            } ${
+              overId === id && dragging && dragging !== id
+                ? 'ring-2 ring-accent bg-accent/5'
+                : 'ring-0'
+            }`}
           >
-            {blocks[id]}
+            {/* Controles do bloco: flutuam na borda superior no hover do desktop sem cobrir conteúdo */}
+            <div className="flex items-center justify-end gap-1 mb-1.5 px-1 lg:mb-0 lg:px-1 lg:absolute lg:right-4 lg:-top-3 lg:z-10 lg:rounded-full lg:border lg:border-border lg:bg-surface lg:py-0.5 lg:shadow-sm lg:opacity-0 lg:group-hover/block:opacity-100 lg:focus-within:opacity-100 transition-opacity duration-150">
+              <span
+                aria-hidden="true"
+                title="Arrastar para reordenar"
+                className="hidden lg:inline-flex items-center justify-center p-1 text-text-tertiary cursor-grab active:cursor-grabbing"
+              >
+                <GripVertical size={13} />
+              </span>
+              <button
+                type="button"
+                disabled={index === 0}
+                onClick={() => moveBlock(id, -1)}
+                aria-label={`Mover ${label} para cima`}
+                title="Mover para cima"
+                className="p-1 rounded-full text-text-tertiary hover:bg-surface-hover hover:text-text-primary disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              >
+                <ArrowUp size={13} />
+              </button>
+              <button
+                type="button"
+                disabled={index === visible.length - 1}
+                onClick={() => moveBlock(id, 1)}
+                aria-label={`Mover ${label} para baixo`}
+                title="Mover para baixo"
+                className="p-1 rounded-full text-text-tertiary hover:bg-surface-hover hover:text-text-primary disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              >
+                <ArrowDown size={13} />
+              </button>
+              {onBlockClick && (
+                <button
+                  type="button"
+                  onClick={() => onBlockClick(id)}
+                  aria-label={`Expandir ${label}`}
+                  title={`Expandir ${label}`}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-text-secondary hover:bg-accent/10 hover:text-accent transition-colors"
+                >
+                  <Maximize2 size={11} />
+                  <span>Expandir</span>
+                </button>
+              )}
+            </div>
+
+            <div
+              onClick={(e) => {
+                if (!onBlockClick) return
+                // Clique em controle interno (input, botão de meta, categoria) age no
+                // próprio bloco; só a área livre do card abre a visão detalhada.
+                if ((e.target as HTMLElement).closest(INTERACTIVE)) return
+                onBlockClick(id)
+              }}
+              className={`flex-1 rounded-2xl transition-all duration-300 ${
+                onBlockClick && dragging !== id
+                  ? 'cursor-pointer hover:shadow-md'
+                  : ''
+              }`}
+            >
+              {blocks[id]}
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

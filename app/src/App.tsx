@@ -5,12 +5,21 @@ const LoginScreen = lazy(() => import('./components/LoginScreen/LoginScreen').th
 const Projections = lazy(() => import('./components/Projections/Projections').then(m => ({ default: m.Projections })))
 const CategoryChart = lazy(() => import('./components/CategoryChart/CategoryChart').then(m => ({ default: m.CategoryChart })))
 const CardDashboard = lazy(() => import('./components/CardDashboard/CardDashboard').then(m => ({ default: m.CardDashboard })))
+const OnboardingTour = lazy(() => import('./components/OnboardingTour/OnboardingTour').then(m => ({ default: m.OnboardingTour })))
+const TransactionModal = lazy(() => import('./components/TransactionModal/TransactionModal').then(m => ({ default: m.TransactionModal })))
+const CategoryModal = lazy(() => import('./components/CategoryModal/CategoryModal').then(m => ({ default: m.CategoryModal })))
+const CardManagerModal = lazy(() => import('./components/CardManagerModal/CardManagerModal').then(m => ({ default: m.CardManagerModal })))
+const BankManagerModal = lazy(() => import('./components/BankManagerModal/BankManagerModal').then(m => ({ default: m.BankManagerModal })))
+const MemberManager = lazy(() => import('./components/MemberManager/MemberManager').then(m => ({ default: m.MemberManager })))
+const ProfileManager = lazy(() => import('./components/ProfileManager/ProfileManager').then(m => ({ default: m.ProfileManager })))
+const HouseholdManager = lazy(() => import('./components/HouseholdManager/HouseholdManager').then(m => ({ default: m.HouseholdManager })))
+const ImportModal = lazy(() => import('./components/ImportModal/ImportModal').then(m => ({ default: m.ImportModal })))
 import { useExpenseStore } from './store/useExpenseStore'
 import { startSync, stopSync } from './lib/syncBridge'
 import { fetchMyHousehold, joinHousehold } from './lib/household'
+import { clearPendingInvite, getPendingInvite, resolveHouseholdDisplayName } from './lib/invite'
 import { isOnboardingPending, finishOnboarding, resetDatabaseOnFirstEntry } from './lib/onboarding'
 import { autoAddMemberOnHousehold } from './lib/onboarding'
-import { OnboardingTour } from './components/OnboardingTour/OnboardingTour'
 import { TransactionList } from './components/TransactionList/TransactionList'
 import { SmartInsights } from './components/SmartInsights/SmartInsights'
 import { BudgetManager } from './components/BudgetManager/BudgetManager'
@@ -18,28 +27,21 @@ import { SavingsGoals } from './components/SavingsGoals/SavingsGoals'
 import { FinancialSummary } from './components/FinancialSummary/FinancialSummary'
 import { ToastContainer } from './components/Toast/Toast'
 import { ErrorBoundary } from './components/ErrorBoundary/ErrorBoundary'
-import { TransactionModal } from './components/TransactionModal/TransactionModal'
-import { CategoryModal } from './components/CategoryModal/CategoryModal'
-import { CardManagerModal } from './components/CardManagerModal/CardManagerModal'
-import { BankManagerModal } from './components/BankManagerModal/BankManagerModal'
-import { MemberManager } from './components/MemberManager/MemberManager'
-import { ProfileManager } from './components/ProfileManager/ProfileManager'
 import { MemberBalance } from './components/MemberBalance/MemberBalance'
 import { FixedExpensesView } from './components/FixedExpensesView/FixedExpensesView'
-import { BudgetAlerts } from './components/BudgetAlerts/BudgetAlerts'
+import { FixedPaymentCalendar } from './components/FixedPaymentCalendar/FixedPaymentCalendar'
+import { CardComparison } from './components/CardComparison/CardComparison'
 import { FinancialCalendar } from './components/FinancialCalendar/FinancialCalendar'
 import { InstallmentMap } from './components/InstallmentMap/InstallmentMap'
-import { ImportModal } from './components/ImportModal/ImportModal'
+import { BudgetAlerts } from './components/BudgetAlerts/BudgetAlerts'
 import { DashboardStack } from './components/DashboardStack/DashboardStack'
+import { FocusedBlockView } from './components/FocusedBlockView/FocusedBlockView'
 import { BankOverview } from './components/BankOverview/BankOverview'
 import { BankIncomeList } from './components/BankIncomeList/BankIncomeList'
-import { FixedPaymentCalendar } from './components/FixedPaymentCalendar/FixedPaymentCalendar'
 import { CreditCardList } from './components/CreditCardList/CreditCardList'
 import { SidebarCardsSummary } from './components/SidebarCardsSummary/SidebarCardsSummary'
 import { SidebarFinancialSummary } from './components/SidebarFinancialSummary/SidebarFinancialSummary'
-import { CardComparison } from './components/CardComparison/CardComparison'
-import { HouseholdManager } from './components/HouseholdManager/HouseholdManager'
-import { getBankSummary, getFixedExpensesTotal, DEFAULT_CARDS, type DashboardBlockId } from './utils/finance'
+import { getBankSummary, getFixedExpensesTotal, DEFAULT_CARDS, type CreditCardDef, type DashboardBlockId } from './utils/finance'
 
 export default function App() {
   const { user, loading, signOut } = useAuth()
@@ -50,6 +52,7 @@ export default function App() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false)
   const [isCardManagerOpen, setIsCardManagerOpen] = useState(false)
+  const [editingCardInModal, setEditingCardInModal] = useState<CreditCardDef | null>(null)
   const [isBankManagerOpen, setIsBankManagerOpen] = useState(false)
   const [isMemberManagerOpen, setIsMemberManagerOpen] = useState(false)
   const [isHouseholdOpen, setIsHouseholdOpen] = useState(false)
@@ -62,98 +65,177 @@ export default function App() {
   const [focusedBlock, setFocusedBlock] = useState<DashboardBlockId | null>(null)
   const [isNavOpen, setIsNavOpen] = useState(false)
   const [householdId, setHouseholdId] = useState<string | null>(null)
+  const [resolvingHousehold, setResolvingHousehold] = useState(false)
+  const [syncReady, setSyncReady] = useState(false)
+  const [joinedHouseName, setJoinedHouseName] = useState<string | null>(null)
+  const [householdInviteCode, setHouseholdInviteCode] = useState<string | null>(null)
+  const [joinedViaInvite, setJoinedViaInvite] = useState(false)
   const [tourOpen, setTourOpen] = useState(false)
   const [tourPreview, setTourPreview] = useState(false)
 
+  // Captura imediatamente ?join=CODE&house=NOME mesmo antes do login.
+  useEffect(() => {
+    getPendingInvite()
+  }, [])
+
   // A casa é resolvida antes do sync: sem ela não há como separar os dados
-  // de cada família. Quem já tem casa segue direto; quem não tem vê a tela
-  // para criar uma ou entrar com o código de quem convidou.
+  // de cada família. Quem chegou por link de convite entra direto na residência
+  // sem piscar a tela de criar casa.
+  const formatHouseholdName = (
+    house: { name: string; owner_id: string; owner_name?: string | null }
+  ) => {
+    const ownerFallback =
+      house.owner_name ??
+      (house.owner_id === userId
+        ? (user?.user_metadata?.display_name as string | undefined) ||
+          user?.email?.split('@')[0]
+        : null)
+    return resolveHouseholdDisplayName(house.name, ownerFallback)
+  }
+
   useEffect(() => {
     let cancelled = false
     if (!userId) {
       setHouseholdId(null)
+      setResolvingHousehold(false)
+      setSyncReady(false)
+      setJoinedHouseName(null)
+      setJoinedViaInvite(false)
       useExpenseStore.getState().setHouseholdId(null)
       return
     }
 
-    fetchMyHousehold()
-      .then((found) => {
+    const pendingInvite = getPendingInvite()
+    setResolvingHousehold(true)
+    setSyncReady(false)
+
+    ;(async () => {
+      try {
+        const found = await fetchMyHousehold()
         if (cancelled) return
+
+        if (!found && pendingInvite) {
+          try {
+            const joinedId = await joinHousehold(pendingInvite.code)
+            if (cancelled) return
+
+            clearPendingInvite()
+            const joinedHouse = await fetchMyHousehold().catch(() => null)
+            if (cancelled) return
+
+            const resolvedName = joinedHouse
+              ? formatHouseholdName(joinedHouse)
+              : pendingInvite.houseName ?? 'sua nova casa'
+            // Garante que quem entra por convite começa vendo a casa compartilhada
+            // (com o espaço Pessoal separado na aba ao lado).
+            useExpenseStore.getState().setActiveScope('house')
+            useExpenseStore.getState().resetForHousehold()
+            setHouseholdId(joinedId)
+            setJoinedHouseName(resolvedName)
+            setHouseholdInviteCode(joinedHouse?.invite_code ?? pendingInvite.code)
+            setJoinedViaInvite(true)
+            useExpenseStore.getState().setHouseholdId(joinedId)
+            useExpenseStore
+              .getState()
+              .addToast(`Bem-vindo(a) à residência "${resolvedName}"! Você agora faz parte da casa.`, 'success')
+          } catch (err) {
+            if (cancelled) return
+            const message = err instanceof Error ? err.message : 'Código de convite inválido.'
+            useExpenseStore
+              .getState()
+              .addToast(`Não foi possível entrar pelo convite: ${message}`, 'error')
+            clearPendingInvite()
+            setIsHouseholdOpen(true)
+          }
+          return
+        }
+
         if (!found) {
           setIsHouseholdOpen(true)
           return
         }
+
+        const resolvedHouseName = formatHouseholdName(found)
+
+        if (pendingInvite) {
+          clearPendingInvite()
+          if (found.invite_code.toUpperCase() === pendingInvite.code) {
+            useExpenseStore
+              .getState()
+              .addToast(`Você já faz parte da residência "${resolvedHouseName}".`, 'info')
+          } else {
+            useExpenseStore
+              .getState()
+              .addToast(
+                `Você já participa de "${resolvedHouseName}". Para entrar em "${
+                  pendingInvite.houseName ?? 'outra residência'
+                }", saia da casa atual em Casa.`,
+                'info'
+              )
+          }
+        }
+
         setHouseholdId(found.id)
+        setJoinedHouseName(resolvedHouseName)
+        setHouseholdInviteCode(found.invite_code)
         useExpenseStore.getState().setHouseholdId(found.id)
-      })
-      .catch(() => {
+      } catch {
         if (cancelled) return
         useExpenseStore.getState().addToast('Não foi possível abrir sua casa.', 'error')
-      })
+      } finally {
+        if (!cancelled) setResolvingHousehold(false)
+      }
+    })()
 
     return () => {
       cancelled = true
     }
   }, [userId])
 
-  // Link de convite (?join=CODE): guarda no sessionStorage ao chegar e tenta entrar na casa após o login.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const joinCode = params.get('join')
-    if (joinCode) {
-      sessionStorage.setItem('pendingJoinCode', joinCode)
-      // Limpa a URL para não reaplicar em refresh
-      const url = new URL(window.location.href)
-      url.searchParams.delete('join')
-      window.history.replaceState({}, '', url.pathname + url.search)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!userId || householdId) return
-    const code = sessionStorage.getItem('pendingJoinCode')
-    if (!code) return
-    let cancelled = false
-    ;(async () => {
-      try {
-        await joinHousehold(code)
-        if (!cancelled) {
-          sessionStorage.removeItem('pendingJoinCode')
-          // Recarrega para pegar o novo householdId e iniciar o sync
-          window.location.reload()
-        }
-      } catch {
-        // Código inválido ou expirado: remove e segue normalmente
-        if (!cancelled) sessionStorage.removeItem('pendingJoinCode')
-      }
-    })()
-    return () => { cancelled = true }
-  }, [userId, householdId])
-
   // Tour de boas-vindas: só para quem nunca concluiu (o banco guarda a marca).
-  // Usuário novo (onboarded_at === null): limpa dados residuais ANTES de abrir o tour.
+  // Roda ANTES de liberar o sync para evitar race condition com resetForHousehold().
   useEffect(() => {
-    if (!userId || !householdId) return
+    if (!userId || !householdId) {
+      setSyncReady(false)
+      return
+    }
     let cancelled = false
+    setSyncReady(false)
     isOnboardingPending()
       .then(async (pending) => {
-        if (cancelled || !pending) return
+        if (cancelled) return
+        if (!pending) {
+          // Atualiza o rótulo do integrante no servidor antes de liberar o sync inicial
+          // para evitar race condition com fetchSnapshot trazendo o nome antigo do e-mail.
+          await autoAddMemberOnHousehold(householdId).catch(() => {})
+          if (cancelled) return
+          setSyncReady(true)
+          return
+        }
         try {
-          await resetDatabaseOnFirstEntry()
+          if (joinedViaInvite) {
+            // Quem acabou de entrar por convite só limpa o cache local antes do sync
+            // baixar os dados compartilhados da residência — nunca apaga dados da casa.
+            useExpenseStore.getState().resetForHousehold()
+          } else {
+            await resetDatabaseOnFirstEntry()
+          }
         } catch {
           // falha na limpeza não pode bloquear o onboarding
         }
         if (cancelled) return
+        setSyncReady(true)
         setTourPreview(false)
         setTourOpen(true)
       })
       .catch(() => {
         // falha aqui não pode atrapalhar o uso do app
+        if (!cancelled) setSyncReady(true)
       })
     return () => {
       cancelled = true
     }
-  }, [userId, householdId])
+  }, [userId, householdId, joinedViaInvite])
 
   useEffect(() => {
     if (!isNavOpen) return
@@ -188,14 +270,14 @@ export default function App() {
   }, [activeScope])
 
   useEffect(() => {
-    if (!userId || !householdId) {
+    if (!userId || !householdId || !syncReady) {
       stopSync()
       return
     }
     return startSync(userId, householdId, activeScope, (message) =>
       useExpenseStore.getState().addToast(message, 'error')
     )
-  }, [userId, householdId, activeScope])
+  }, [userId, householdId, activeScope, syncReady])
 
   const expenses = useExpenseStore((s) => s.expenses)
   const filters = useExpenseStore((s) => s.filters)
@@ -234,6 +316,23 @@ export default function App() {
     [banks, expenses, filters.month]
   )
 
+  const currentCalendarMonth = new Date().toISOString().slice(0, 7)
+  const shiftSelectedMonth = (delta: -1 | 1) => {
+    const base = filters.month === 'all' ? currentCalendarMonth : filters.month
+    const [year, month] = base.split('-').map(Number)
+    const next = new Date(year, month - 1 + delta, 1)
+    const nextKey = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`
+    setFilter('month', nextKey)
+  }
+
+  const monthFilterLabel =
+    filters.month === 'all'
+      ? 'Todos os meses'
+      : new Date(`${filters.month}-01T12:00:00`).toLocaleDateString('pt-BR', {
+          month: 'short',
+          year: 'numeric',
+        })
+
   // Early returns depois de todos os hooks: as Regras dos Hooks exigem ordem estável
   if (loading) {
     return (
@@ -251,9 +350,18 @@ export default function App() {
     )
   }
 
+  if (resolvingHousehold && !householdId) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-2 bg-surface-muted">
+        <div className="animate-pulse text-accent text-base font-medium">
+          Preparando sua residência...
+        </div>
+      </div>
+    )
+  }
+
   return (
     <ErrorBoundary>
-     <Suspense fallback={<div className="flex h-screen w-full items-center justify-center bg-surface-muted" />}>
       {/* Skip-to-content: primeiro elemento focável da página */}
       <a
         href="#main-content"
@@ -264,24 +372,54 @@ export default function App() {
 
       <div className="flex h-screen w-full flex-col lg:flex-row bg-surface text-text-primary overflow-hidden font-body selection:bg-accent/20">
 
-        {/* Barra superior: só em telas pequenas, abre a navegação */}
-        <header className="lg:hidden flex flex-shrink-0 items-center gap-3 border-b border-border bg-surface px-4 py-3">
-          <button
-            type="button"
-            onClick={() => setIsNavOpen(true)}
-            aria-label="Abrir menu"
-            aria-expanded={isNavOpen}
-            aria-controls="app-nav"
-            className="-ml-1 rounded-lg p-2 text-text-secondary transition-colors hover:bg-surface-muted hover:text-accent"
-          >
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
-              <path d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
-          <span key={`mobile-title-${activeScope}`} className="text-sm font-semibold text-text-primary animate-scope-title-fade">
-            {activeScope === 'house' ? 'Home Finance' : 'Personal Finance'}
-          </span>
-                  </header>
+        {/* Barra superior mobile: menu + título + alternador rápido Casa/Pessoal */}
+        <header className="lg:hidden flex flex-shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3 py-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsNavOpen(true)}
+              aria-label="Abrir menu"
+              aria-expanded={isNavOpen}
+              aria-controls="app-nav"
+              className="-ml-1 rounded-xl p-2 text-text-secondary transition-colors hover:bg-surface-muted hover:text-accent"
+            >
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+                <path d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            <div className="min-w-0">
+              <span key={`mobile-title-${activeScope}`} className="block truncate text-sm font-semibold text-text-primary animate-scope-title-fade">
+                {activeScope === 'house' ? 'Home Finance' : 'Personal Finance'}
+              </span>
+              {activeScope === 'house' && joinedHouseName && (
+                <span className="block truncate text-[10px] text-text-tertiary leading-none">
+                  {joinedHouseName}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center rounded-xl bg-surface-muted p-0.5 border border-border/60 shrink-0">
+            {([
+              { id: 'house' as const, label: 'Casa' },
+              { id: 'personal' as const, label: 'Pessoal' },
+            ]).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleScopeChange(opt.id)}
+                aria-pressed={activeScope === opt.id}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all ${
+                  activeScope === opt.id
+                    ? 'bg-surface text-accent shadow-sm font-semibold'
+                    : 'text-text-tertiary hover:text-text-secondary'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </header>
 
         {isNavOpen && (
           <button
@@ -292,29 +430,20 @@ export default function App() {
           />
         )}
 
-        {/* Menu Lateral: Foco nos Cartões */}
+        {/* Menu Lateral */}
         <aside
           id="app-nav"
           className={`fixed inset-y-0 left-0 z-40 w-80 max-w-[85vw] border-r border-border bg-surface flex flex-col transition-transform duration-300 lg:static lg:z-10 lg:flex-shrink-0 lg:translate-x-0 ${
             isNavOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
         >
-          {/* Header Compacto */}
-          <header className="relative px-5 py-3.5 border-b border-border flex flex-col items-center text-center">
-            <button
-              type="button"
-              onClick={() => setIsNavOpen(false)}
-              aria-label="Fechar menu"
-              className="lg:hidden absolute right-3 top-3 rounded-lg p-2 text-text-tertiary transition-colors hover:bg-surface-muted hover:text-text-primary"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </button>
-{/* Ilustração Narrativa - troca com o escopo (Casa / Pessoal) */}
+          {/* Header Compacto: libera espaço vertical para os dados e navegação */}
+          <header className="relative px-4 py-3 border-b border-border flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {/* Ilustração Narrativa compacta - troca com o escopo (Casa / Pessoal) */}
               <div
                 key={`illu-${activeScope}`}
-                className={`mb-2 relative w-[72px] h-[72px] flex items-center justify-center ${
+                className={`shrink-0 relative w-11 h-11 rounded-xl bg-surface-muted border border-border/60 p-1 flex items-center justify-center ${
                   scopeTransition === 'house-to-personal'
                     ? 'animate-scope-illu-enter-right'
                     : scopeTransition === 'personal-to-house'
@@ -323,7 +452,7 @@ export default function App() {
                 }`}
               >
                 {activeScope === 'house' ? (
-                <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-lg" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-sm" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                   {/* Base/Gramado Suave */}
 	                  <ellipse cx="50" cy="88" rx="42" ry="6" fill="#d1fae5" />
                   
@@ -386,7 +515,7 @@ export default function App() {
                   </g>
                 </svg>
                 ) : (
-                <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-lg animate-personal-pop" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <svg viewBox="0 0 100 100" className="w-full h-full drop-shadow-sm animate-personal-pop" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                   {/* Base/Chão Suave */}
                   <ellipse cx="50" cy="88" rx="42" ry="6" fill="#dbeafe" />
 
@@ -462,28 +591,47 @@ export default function App() {
                 </svg>
                 )}
               </div>
-            
-            <h1 key={`sidebar-title-${activeScope}`} className="font-display text-xl font-semibold leading-none tracking-tight text-text-primary animate-scope-title-fade">
-              {activeScope === 'house' ? 'Home Finance' : 'Personal Finance'}
-            </h1>
-            <p key={`sidebar-subtitle-${activeScope}`} className="mt-1 text-xs leading-snug text-text-tertiary animate-scope-title-fade">
-              {activeScope === 'house' ? 'Controle Financeiro Doméstico' : 'Suas Finanças Pessoais'}
-            </p>
+              <div className="min-w-0">
+                <h1 key={`sidebar-title-${activeScope}`} className="font-display text-base font-semibold leading-tight tracking-tight text-text-primary truncate animate-scope-title-fade">
+                  {activeScope === 'house' ? 'Home Finance' : 'Personal Finance'}
+                </h1>
+                <p key={`sidebar-subtitle-${activeScope}`} className="text-[11px] leading-snug text-text-tertiary truncate animate-scope-title-fade">
+                  {activeScope === 'house'
+                    ? joinedHouseName || 'Controle Doméstico'
+                    : 'Suas Finanças Pessoais'}
+                </p>
+              </div>
+            </div>
 
-            <button
-              onClick={() => { void signOut() }}
-              className="mt-2 flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-text-tertiary transition-colors hover:bg-surface-muted hover:text-accent"
-            >
-              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-              </svg>
-              Sair
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => { void signOut() }}
+                title="Sair da conta"
+                aria-label="Sair"
+                className="flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-medium text-text-tertiary transition-colors hover:bg-surface-muted hover:text-accent"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                </svg>
+                <span className="hidden lg:inline">Sair</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsNavOpen(false)}
+                aria-label="Fechar menu"
+                className="lg:hidden rounded-xl p-1.5 text-text-tertiary transition-colors hover:bg-surface-muted hover:text-text-primary"
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            </div>
           </header>
 
           {/* Troca de escopo: os dados da casa ou só os meus */}
           <div className="px-4 py-2.5 border-b border-border">
-            <div className="flex gap-1 rounded-lg bg-surface-muted p-1">
+            <div className="flex gap-1 rounded-xl bg-surface-muted p-1">
               {([
                 { id: 'house' as const, label: 'Casa', icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
                 { id: 'personal' as const, label: 'Pessoal', icon: 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z' },
@@ -493,7 +641,7 @@ export default function App() {
                   type="button"
                   onClick={() => handleScopeChange(option.id)}
                   aria-pressed={activeScope === option.id}
-                  className={`flex-1 flex items-center justify-center gap-1.5 rounded-md py-2.5 text-[13px] font-medium transition-[color,background-color,box-shadow,transform] duration-200 ${
+                  className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-2 text-[13px] font-medium transition-[color,background-color,box-shadow,transform] duration-200 ${
                     activeScope === option.id
                       ? 'bg-surface text-accent shadow-sm font-semibold'
                       : 'text-text-tertiary hover:text-text-secondary'
@@ -514,12 +662,13 @@ export default function App() {
             </div>
           </div>
 
-          {/* Abas de Navegação Lateral */}
-          <nav className="px-4 py-2 border-b border-border flex gap-1 bg-surface/50">
+          {/* Abas de Navegação Lateral: 4 domínios principais sem duplicação */}
+          <nav className="px-3 py-2 border-b border-border flex gap-1 bg-surface/50" aria-label="Navegação principal">
             {[
               { id: 'overview' as const, label: 'Geral', icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
               { id: 'fixed' as const, label: 'Fixas', icon: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z' },
               { id: 'cards' as const, label: 'Cartões', icon: 'M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z' },
+              { id: 'banks' as const, label: 'Bancos', icon: 'M3 21h18M4 10h16M5 10V21M19 10V21M9 10V21M15 10V21M12 3L3 8h18L12 3z' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -529,10 +678,10 @@ export default function App() {
                   setSelectedCardIds([]); // Aba Cartões sempre abre na galeria
                   setCardsPanelMode('gallery');
                 }}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-md text-[13px] font-medium transition-all ${
+                className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 rounded-xl text-[11px] font-medium transition-all ${
                   activeView === tab.id
                     ? 'bg-accent text-white shadow-sm font-semibold'
-                    : 'text-text-tertiary hover:bg-border/30 hover:text-text-secondary'
+                    : 'text-text-tertiary hover:bg-surface-hover hover:text-text-secondary'
                 }`}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -591,22 +740,34 @@ export default function App() {
               />
             )}
 
+            {/* Aba Bancos: lista de contas + resumo na sidebar */}
+            {activeView === 'banks' && (
+              <>
+                <BankIncomeList
+                  banks={banks}
+                  summaries={bankSummaries}
+                  onManage={() => setIsBankManagerOpen(true)}
+                />
+              </>
+            )}
+
             {/* Visão Geral (filtro padrão) */}
             {activeView === 'overview' && (
               <>
                 {/* Resumo do mês: saldo, fixas, cartões + sobra */}
                 <SidebarFinancialSummary
-                  fixedTotal={getFixedExpensesTotal(expenses, new Date())}
+                  fixedTotal={getFixedExpensesTotal(expenses, filters.month !== 'all' ? new Date(`${filters.month}-01T12:00:00`) : new Date())}
                   fixedCount={expenses.filter((e) => e.isRecurring && e.type !== 'income').length}
                   cardsTotal={cardSummaries.reduce((s, c) => s + c.totalSpent, 0)}
                   cardsCount={cardSummaries.length}
                   bankBalance={bankSummaries.reduce((s, b) => s + b.balance, 0)}
                   variableTotal={expenses
-                    .filter((e) => e.type !== 'income' && !e.isRecurring && e.cardId === 'cash')
+                    .filter((e) => e.type !== 'income' && !e.isRecurring && e.cardId === 'cash' && (filters.month === 'all' || e.date.startsWith(filters.month)))
                     .reduce((s, e) => s + e.amount, 0)}
+                  monthKey={filters.month}
                 />
 
-                {/* Bancos: divisão das receitas — só na Visão Geral */}
+                {/* Bancos: divisão das receitas — atalho para aba Bancos */}
                 <BankIncomeList
                   banks={banks}
                   summaries={bankSummaries}
@@ -617,10 +778,10 @@ export default function App() {
           </div>
 
           {/* Ações da Sidebar */}
-          <div className="p-3 bg-surface space-y-2">
+          <div className="p-3 border-t border-border/70 bg-surface space-y-2">
             <button
               onClick={() => setIsModalOpen(true)}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-accent text-white font-semibold text-[13px] hover:bg-accent/90 active:scale-[0.98] transition-all shadow-md shadow-accent/20"
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-accent text-white font-semibold text-[13px] hover:bg-accent-hover active:scale-[0.98] transition-all shadow-md shadow-accent/20"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
@@ -628,8 +789,8 @@ export default function App() {
               Registrar Transação
             </button>
             
-            {/* Grade de gerenciamento: ícone + rótulo legíveis */}
-            <div className="grid grid-cols-2 gap-2">
+            {/* Configurações da conta e da casa (sem duplicar Cartões/Bancos das abas) */}
+            <div className="grid grid-cols-2 gap-1.5">
               {[
                 {
                   key: 'members',
@@ -637,20 +798,6 @@ export default function App() {
                   hint: 'Gerenciar membros da casa',
                   onClick: () => setIsMemberManagerOpen(true),
                   path: 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z',
-                },
-                {
-                  key: 'cards',
-                  label: 'Cartões',
-                  hint: 'Gerenciar cartões de crédito',
-                  onClick: () => setIsCardManagerOpen(true),
-                  path: 'M2 9h20M4 5h16a2 2 0 012 2v10a2 2 0 01-2 2H4a2 2 0 01-2-2V7a2 2 0 012-2z',
-                },
-                {
-                  key: 'banks',
-                  label: 'Bancos',
-                  hint: 'Gerenciar contas e bancos',
-                  onClick: () => setIsBankManagerOpen(true),
-                  path: 'M3 21h18M4 10h16M5 10V21M19 10V21M9 10V21M15 10V21M12 3L3 8h18L12 3z',
                 },
                 {
                   key: 'categories',
@@ -679,12 +826,12 @@ export default function App() {
                   onClick={item.onClick}
                   title={item.hint}
                   aria-label={item.hint}
-                  className="group relative flex items-center gap-2 px-2.5 py-2.5 rounded-lg bg-surface-muted text-text-tertiary hover:text-accent hover:bg-accent/8 border border-transparent hover:border-accent/20 transition-all duration-200 active:scale-[0.97]"
+                  className="group relative flex items-center gap-2 px-2.5 py-2 rounded-xl bg-surface-muted text-text-tertiary hover:text-accent hover:bg-accent/8 border border-transparent hover:border-accent/20 transition-all duration-200 active:scale-[0.97]"
                 >
-                  <svg className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover:scale-110" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <svg className="w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:scale-110" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d={item.path} />
                   </svg>
-                  <span className="text-xs font-medium tracking-wide">{item.label}</span>
+                  <span className="text-xs font-medium">{item.label}</span>
                 </button>
               ))}
             </div>
@@ -692,7 +839,7 @@ export default function App() {
         </aside>
 
         {/* Conteúdo Principal */}
-        <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto hud-scroll bg-surface-muted outline-none">
+        <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto hud-scroll bg-surface-muted outline-none pb-24 lg:pb-8">
           <div
             key={`content-${activeScope}`}
             className={`min-h-full ${
@@ -720,6 +867,10 @@ export default function App() {
                 <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-pulse text-accent text-sm font-medium">Carregando dashboard...</div></div>}>
                   <CardDashboard
                     card={cards?.find(c => c.id === selectedCardIds[0]) ?? DEFAULT_CARDS[0]}
+                    onEdit={(c) => {
+                      setEditingCardInModal(c)
+                      setIsCardManagerOpen(true)
+                    }}
                     onBack={() => {
                       setCardsPanelMode('gallery')
                       setSelectedCardIds([])
@@ -728,7 +879,7 @@ export default function App() {
                 </Suspense>
               </div>
             ) : (
-              <div className="max-w-5xl xl:max-w-7xl mx-auto px-4 py-6 sm:px-10 sm:py-8">
+              <div className="max-w-5xl mx-auto px-4 py-6 sm:px-10 sm:py-8">
                 <CreditCardList
                   cards={cardSummaries}
                   selectedCardIds={selectedCardIds}
@@ -760,6 +911,10 @@ export default function App() {
               <Suspense fallback={<div className="flex items-center justify-center py-20"><div className="animate-pulse text-accent text-sm font-medium">Carregando dashboard...</div></div>}>
                 <CardDashboard
                   card={cards?.find(c => c.id === selectedCardIds[0]) ?? DEFAULT_CARDS[0]}
+                  onEdit={(c) => {
+                    setEditingCardInModal(c)
+                    setIsCardManagerOpen(true)
+                  }}
                   onBack={() => {
                     setCardsPanelMode('gallery')
                     setSelectedCardIds([])
@@ -773,57 +928,105 @@ export default function App() {
             </div>
           ) : activeView === 'banks' ? (
             <div className="max-w-5xl mx-auto px-4 py-6 sm:px-10 sm:py-8">
-              <button
-                onClick={() => setActiveView('overview')}
-                className="mb-5 flex items-center gap-2 text-sm font-medium text-text-secondary hover:text-accent transition-colors"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                </svg>
-                Voltar à Visão Geral
-              </button>
-              <BankOverview />
+              <BankOverview
+                onManage={() => setIsBankManagerOpen(true)}
+                onOpenCard={(cardId) => {
+                  setActiveView('cards')
+                  setSelectedCardIds([cardId])
+                  setCardsPanelMode('detail')
+                  setFilter('cardId', cardId)
+                }}
+              />
             </div>
           ) : (
-          <div className="max-w-5xl xl:max-w-7xl mx-auto px-4 py-6 sm:px-10 sm:py-8 space-y-10">
+          <div className="max-w-5xl xl:max-w-7xl mx-auto px-4 py-6 sm:px-10 sm:py-8 space-y-8">
             
-            {/* Header da Página */}
-            <header className="space-y-1">
-              <h2 className="text-2xl font-semibold text-text-primary tracking-tight">
-                Visão Geral
-              </h2>
-              <p className="text-text-secondary text-sm">
-                Projeções e controle financeiro consolidado.
-              </p>
+            {/* Header da Página com filtro de mês global e atalho de ação */}
+            <header className="flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-2xl font-semibold text-text-primary tracking-tight">
+                    Visão Geral
+                  </h2>
+                  <span className="inline-flex items-center rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11px] font-medium text-text-secondary">
+                    {activeScope === 'house' ? (joinedHouseName || 'Casa compartilhada') : 'Espaço pessoal'}
+                  </span>
+                </div>
+                <p className="text-text-secondary text-sm">
+                  Projeções e controle financeiro consolidado.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Seletor de Mês Global */}
+                <div className="inline-flex items-center rounded-xl border border-border bg-surface p-1 shadow-xs">
+                  <button
+                    type="button"
+                    onClick={() => shiftSelectedMonth(-1)}
+                    aria-label="Mês anterior"
+                    title="Mês anterior"
+                    className="rounded-lg p-1.5 text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-colors"
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFilter('month', filters.month === 'all' ? currentCalendarMonth : 'all')}
+                    title={filters.month === 'all' ? 'Filtrar pelo mês atual' : 'Mostrar todos os meses'}
+                    className="px-2.5 py-1 text-xs font-semibold capitalize text-text-primary hover:text-accent transition-colors tabular-nums"
+                  >
+                    {monthFilterLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => shiftSelectedMonth(1)}
+                    aria-label="Próximo mês"
+                    title="Próximo mês"
+                    className="rounded-lg p-1.5 text-text-secondary hover:bg-surface-hover hover:text-text-primary transition-colors"
+                  >
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                    </svg>
+                  </button>
+                </div>
+
+                {filters.month !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setFilter('month', 'all')}
+                    className="rounded-xl border border-border bg-surface px-2.5 py-2 text-xs font-medium text-text-secondary hover:border-accent/40 hover:text-accent transition-colors"
+                  >
+                    Ver todos
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(true)}
+                  className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-accent/20 hover:bg-accent-hover active:scale-[0.98] transition-all"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                  </svg>
+                  Registrar
+                </button>
+              </div>
             </header>
 
             {/* Resumo Financeiro (Fluxo de Caixa) */}
             <FinancialSummary />
 
-            {/* Blocos da visão geral: ordem salva, reordenável por arrastar */}
+            {/* Blocos da visão geral: Bento Grid responsivo ou Modo Focado com informações conectadas */}
             {focusedBlock ? (
-              <div className="animate-in fade-in slide-in-from-bottom-4 duration-300">
-                <button
-                  onClick={() => setFocusedBlock(null)}
-                  className="mb-6 flex items-center gap-2 text-sm text-text-secondary hover:text-accent transition-colors"
-                >
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                  </svg>
-                  Voltar à Visão Geral
-                </button>
-                <section className="card p-8 min-h-[500px] animate-in zoom-in-98 duration-300">
-                  {focusedBlock === 'insights' && <SmartInsights />}
-                  {focusedBlock === 'members' && activeScope === 'house' && <MemberBalance />}
-                  {focusedBlock === 'projections' && <Projections />}
-                  {focusedBlock === 'calendar' && <FinancialCalendar />}
-                  {focusedBlock === 'categoryChart' && <CategoryChart />}
-                  {focusedBlock === 'goals' && <SavingsGoals />}
-                  {focusedBlock === 'budget' && (<div className="space-y-5"><BudgetAlerts /><BudgetManager /></div>)}
-                  {focusedBlock === 'installments' && <InstallmentMap />}
-                  {focusedBlock === 'transactions' && (<div className="space-y-4"><div className="flex items-center justify-between"><h3 className="text-sm font-semibold uppercase tracking-wider text-text-secondary">Histórico de Transações</h3><ImportModal /></div><TransactionList /></div>)}
-                </section>
-              </div>
+              <FocusedBlockView
+                blockId={focusedBlock}
+                activeScope={activeScope}
+                onBack={() => setFocusedBlock(null)}
+                onRegister={() => setIsModalOpen(true)}
+                onSelectBlock={(id) => setFocusedBlock(id)}
+              />
             ) : (
               <DashboardStack
                 order={dashboardOrder}
@@ -834,21 +1037,23 @@ export default function App() {
                   ...(activeScope === 'house' ? { members: <MemberBalance /> } : {}),
                   projections: (
                     <section className="card p-6">
-                      <Projections />
+                      <Suspense fallback={<div className="py-12 text-center text-xs text-text-tertiary">Carregando projeções...</div>}>
+                        <Projections />
+                      </Suspense>
                     </section>
                   ),
                   calendar: (
-                    <section className="card p-6">
+                    <section className="card p-6 h-full">
                       <FinancialCalendar />
                     </section>
                   ),
                   categoryChart: (
-                    <section className="card p-6">
+                    <Suspense fallback={<section className="card p-6 h-full py-12 text-center text-xs text-text-tertiary">Carregando gráfico...</section>}>
                       <CategoryChart />
-                    </section>
+                    </Suspense>
                   ),
                   goals: (
-                    <section className="card p-6">
+                    <section className="card p-6 h-full">
                       <SavingsGoals />
                     </section>
                   ),
@@ -859,7 +1064,7 @@ export default function App() {
                     </section>
                   ),
                   installments: (
-                    <section className="card p-6">
+                    <section className="card p-6 h-full">
                       <InstallmentMap />
                     </section>
                   ),
@@ -869,7 +1074,9 @@ export default function App() {
                         <h3 className="text-sm font-semibold uppercase tracking-wider text-text-secondary">
                           Histórico de Transações
                         </h3>
-                        <ImportModal />
+                        <Suspense fallback={null}>
+                          <ImportModal />
+                        </Suspense>
                       </div>
                       <TransactionList />
                     </section>
@@ -881,90 +1088,180 @@ export default function App() {
           )}
           </div>
         </main>
+
+        {/* Barra inferior fixa no mobile: acesso em 1 toque às abas e ao "+" de lançamento */}
+        <nav
+          aria-label="Navegação rápida mobile"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border bg-surface/95 backdrop-blur-md px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+        >
+          <div className="grid grid-cols-5 items-center gap-1">
+            {[
+              { id: 'overview' as const, label: 'Geral', icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
+              { id: 'fixed' as const, label: 'Fixas', icon: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveView(tab.id)
+                  setSelectedCardIds([])
+                  setCardsPanelMode('gallery')
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-medium transition-colors ${
+                  activeView === tab.id ? 'text-accent font-semibold' : 'text-text-tertiary hover:text-text-secondary'
+                }`}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={activeView === tab.id ? 2.3 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d={tab.icon} />
+                </svg>
+                {tab.label}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(true)}
+              aria-label="Registrar transação"
+              className="mx-auto flex h-11 w-11 -mt-4 items-center justify-center rounded-2xl bg-accent text-white shadow-lg shadow-accent/30 active:scale-95 transition-transform"
+            >
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+            </button>
+
+            {[
+              { id: 'cards' as const, label: 'Cartões', icon: 'M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z' },
+              { id: 'banks' as const, label: 'Bancos', icon: 'M3 21h18M4 10h16M5 10V21M19 10V21M9 10V21M15 10V21M12 3L3 8h18L12 3z' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveView(tab.id)
+                  setSelectedCardIds([])
+                  setCardsPanelMode('gallery')
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-medium transition-colors ${
+                  activeView === tab.id ? 'text-accent font-semibold' : 'text-text-tertiary hover:text-text-secondary'
+                }`}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={activeView === tab.id ? 2.3 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d={tab.icon} />
+                </svg>
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </nav>
       </div>
 
-      {/* Modais Animados */}
-      <TransactionModal 
-        isOpen={isModalOpen} 
-        onClose={() => setIsModalOpen(false)} 
-      />
-      
-      <CategoryModal 
-        isOpen={isCategoryModalOpen} 
-        onClose={() => setIsCategoryModalOpen(false)} 
-      />
-      
-      <CardManagerModal 
-        isOpen={isCardManagerOpen} 
-        onClose={() => setIsCardManagerOpen(false)} 
-      />
-      
-      <BankManagerModal 
-        isOpen={isBankManagerOpen} 
-        onClose={() => setIsBankManagerOpen(false)} 
-      />
-      
-<MemberManager
-        isOpen={isMemberManagerOpen}
-        onClose={() => setIsMemberManagerOpen(false)}
-      />
+      {/* Modais Animados — Suspense local evita tela branca ao abrir qualquer modal */}
+      <Suspense fallback={null}>
+        <TransactionModal
+          isOpen={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+        />
 
-      <HouseholdManager
-        isOpen={isHouseholdOpen}
-        onClose={(nextHouseholdId) => {
-          setIsHouseholdOpen(false)
-          // `undefined` = só fechou o modal; nada muda.
-          if (nextHouseholdId === undefined) return
-          if (nextHouseholdId !== null && nextHouseholdId !== householdId) {
-            // Trocar de casa troca o conjunto de dados: limpa o cache local para
-            // o sync baixar o snapshot da casa nova em vez de empurrar o antigo.
-            useExpenseStore.getState().resetForHousehold()
-            setHouseholdId(nextHouseholdId)
-            useExpenseStore.getState().setHouseholdId(nextHouseholdId)
-            return
-          }
-          if (nextHouseholdId === null) {
-            // Saiu da casa: sem dados até criar uma ou entrar com um código.
-            useExpenseStore.getState().resetForHousehold()
-            setHouseholdId(null)
-            useExpenseStore.getState().setHouseholdId(null)
-            setIsHouseholdOpen(true)
-          }
-        }}
-      />
-      
-      <ProfileManager
-        isOpen={isProfileOpen}
-        onClose={() => setIsProfileOpen(false)}
-        onReplayTour={() => {
-          setIsProfileOpen(false)
-          setTourPreview(true)
-          setTourOpen(true)
-        }}
-      />
+        <CategoryModal
+          isOpen={isCategoryModalOpen}
+          onClose={() => setIsCategoryModalOpen(false)}
+        />
 
-      {tourOpen && (
-        <OnboardingTour
-          preview={tourPreview}
-          displayName={user?.user_metadata?.display_name as string | undefined}
-          onFinish={() => {
-            setTourOpen(false)
-            // Só a primeira vez grava a marca; rever pelo perfil não altera nada.
-            if (!tourPreview) {
-              void finishOnboarding()
-                .then(() => {
-                  // O usuário novo entra na casa automaticamente como membro.
-                  void autoAddMemberOnHousehold(householdId!).catch(() => {})
-                })
-                .catch(() => {})
-            }
-            setTourPreview(false)
+        <CardManagerModal
+          isOpen={isCardManagerOpen}
+          initialEditCard={editingCardInModal}
+          onClose={() => {
+            setIsCardManagerOpen(false)
+            setEditingCardInModal(null)
           }}
         />
-      )}
+
+        <BankManagerModal
+          isOpen={isBankManagerOpen}
+          onClose={() => setIsBankManagerOpen(false)}
+        />
+
+        <MemberManager
+          isOpen={isMemberManagerOpen}
+          onClose={() => setIsMemberManagerOpen(false)}
+        />
+
+        <HouseholdManager
+          isOpen={isHouseholdOpen}
+          onHouseRenamed={(nextDisplayName) => setJoinedHouseName(nextDisplayName)}
+          onClose={(nextHouseholdId) => {
+            setIsHouseholdOpen(false)
+            // `undefined` = só fechou o modal; nada muda.
+            if (nextHouseholdId === undefined) return
+            if (nextHouseholdId !== null && nextHouseholdId !== householdId) {
+              // Trocar de casa troca o conjunto de dados: limpa o cache local para
+              // o sync baixar o snapshot da casa nova em vez de empurrar o antigo.
+              useExpenseStore.getState().resetForHousehold()
+              setHouseholdId(nextHouseholdId)
+              useExpenseStore.getState().setHouseholdId(nextHouseholdId)
+              void fetchMyHousehold()
+                .then((h) => {
+                  if (h) {
+                    setJoinedHouseName(formatHouseholdName(h))
+                    setHouseholdInviteCode(h.invite_code)
+                  }
+                })
+                .catch(() => {})
+              return
+            }
+            if (nextHouseholdId === null) {
+              // Saiu da casa: sem dados até criar uma ou entrar com um código.
+              useExpenseStore.getState().resetForHousehold()
+              setHouseholdId(null)
+              setJoinedHouseName(null)
+              setHouseholdInviteCode(null)
+              useExpenseStore.getState().setHouseholdId(null)
+              setIsHouseholdOpen(true)
+            }
+          }}
+        />
+
+        <ProfileManager
+          isOpen={isProfileOpen}
+          onClose={() => setIsProfileOpen(false)}
+          onReplayTour={() => {
+            setIsProfileOpen(false)
+            setTourPreview(true)
+            setTourOpen(true)
+          }}
+        />
+
+        {tourOpen && (
+          <OnboardingTour
+            preview={tourPreview}
+            displayName={user?.user_metadata?.display_name as string | undefined}
+            householdName={joinedHouseName}
+            inviteCode={householdInviteCode}
+            householdId={householdId}
+            invited={joinedViaInvite}
+            onProfileSaved={(cleanName) => {
+              if (!joinedViaInvite && (!joinedHouseName || joinedHouseName === 'Minha casa' || joinedHouseName.startsWith('Casa do '))) {
+                setJoinedHouseName(`Casa do ${cleanName.split(' ')[0]}`)
+              }
+            }}
+            onFinish={() => {
+              setTourOpen(false)
+              // Só a primeira vez grava a marca; rever pelo perfil não altera nada.
+              if (!tourPreview) {
+                void finishOnboarding()
+                  .then(() => {
+                    // Garante vínculo sem duplicar membro quando salvo na etapa inicial.
+                    void autoAddMemberOnHousehold(householdId!).catch(() => {})
+                  })
+                  .catch(() => {})
+              }
+              setTourPreview(false)
+            }}
+          />
+        )}
+      </Suspense>
 
       <ToastContainer />
-     </Suspense>
     </ErrorBoundary>
   )
 }

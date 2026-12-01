@@ -56,9 +56,22 @@ export function BankPickerModal({
         </p>
 
         {banks.length === 0 ? (
-          <p className="text-xs text-text-tertiary mb-6">
-            Nenhum banco cadastrado. Cadastre um em “Gerenciar Bancos”.
-          </p>
+          <div className="space-y-3 mb-4">
+            <p className="text-xs text-text-tertiary">
+              Nenhum banco cadastrado. Cadastre um em “Gerenciar Bancos” ou confirme sem vínculo bancário.
+            </p>
+            <button
+              ref={firstRef}
+              type="button"
+              onClick={() => {
+                onConfirm('')
+                onClose()
+              }}
+              className="w-full py-2.5 px-4 rounded-xl bg-accent text-white hover:bg-accent/90 transition-all text-sm font-semibold"
+            >
+              Contabilizar como pago
+            </button>
+          </div>
         ) : (
           <div className="flex flex-col gap-2 mb-6">
             {banks.map((bank, index) => (

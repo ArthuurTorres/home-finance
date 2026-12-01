@@ -208,6 +208,10 @@ export interface Database {
           id: string
           name: string
           color: string
+          limit_cents: number | null
+          closing_day: number | null
+          due_day: number | null
+          bank_id: string | null
           created_at: string
         }
         Insert: {
@@ -218,6 +222,10 @@ export interface Database {
           id: string
           name: string
           color: string
+          limit_cents?: number | null
+          closing_day?: number | null
+          due_day?: number | null
+          bank_id?: string | null
           created_at?: string
         }
         Update: {
@@ -228,6 +236,10 @@ export interface Database {
           id?: string
           name?: string
           color?: string
+          limit_cents?: number | null
+          closing_day?: number | null
+          due_day?: number | null
+          bank_id?: string | null
           created_at?: string
         }
         Relationships: []
@@ -388,6 +400,14 @@ export interface Database {
       my_household_ids: { Args: Record<string, never>; Returns: string[] }
       create_household: { Args: { p_name?: string }; Returns: string }
       join_household: { Args: { p_code: string }; Returns: string }
+      preview_household_invite: {
+        Args: { p_code: string }
+        Returns: Array<{ id: string; name: string; member_count: number }>
+      }
+      check_email_registered: {
+        Args: { p_email: string }
+        Returns: boolean
+      }
       leave_household: { Args: Record<string, never>; Returns: undefined }
       rename_household: { Args: { p_name: string }; Returns: undefined }
       regenerate_invite_code: { Args: Record<string, never>; Returns: string }

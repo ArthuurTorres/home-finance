@@ -1,6 +1,7 @@
 import { ArrowUpRight, Check, CreditCard as CreditCardIcon, GitCompareArrows, Plus, Receipt } from 'lucide-react'
+import { useExpenseStore } from '../../store/useExpenseStore'
 import type { CreditCardDef } from '../../utils/finance'
-import { formatBRL } from '../../utils/finance'
+import { formatBRL, resolveCardBankId } from '../../utils/finance'
 import { CardArt } from '../CardArt/CardArt'
 
 export interface CardSummaryItem extends CreditCardDef {
@@ -38,6 +39,7 @@ export function CreditCardList({
   onShowAll: _onShowAll,
   onManage,
 }: CreditCardListProps) {
+  const banks = useExpenseStore((s) => s.banks)
   const selectedCount = selectedCardIds.length
 
   if (cards.length === 0) {
@@ -68,7 +70,25 @@ export function CreditCardList({
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight text-text-primary">Meus cartões</h2>
+          <p className="text-xs text-text-tertiary">
+            Clique para selecionar e abrir os detalhes ou comparar faturas
+          </p>
+        </div>
+        {onManage && (
+          <button
+            type="button"
+            onClick={onManage}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-text-secondary transition-colors hover:border-accent/40 hover:text-accent"
+          >
+            <Plus size={13} strokeWidth={2.5} />
+            Gerenciar cartões
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(168px,196px))] sm:gap-5">
         {cards.map((card, index) => {
           const isSelected = selectedCardIds.includes(card.id)
           const canOpen = isSelected && selectedCount === 1
@@ -125,12 +145,12 @@ export function CreditCardList({
                 </span>
 
                 {/* Tipografia limpa abaixo do cartão */}
-                <span className="mt-3 block px-0.5">
+                <span className="mt-2.5 block px-0.5">
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className="min-w-0 truncate text-[13.5px] font-medium leading-tight tracking-tight text-text-primary">
+                    <span className="min-w-0 truncate text-[13px] font-medium leading-tight tracking-tight text-text-primary">
                       {card.name}
                     </span>
-                    <span className="shrink-0 text-[18px] font-semibold leading-none tabular-nums tracking-tight text-text-primary">
+                    <span className="shrink-0 text-[15px] font-semibold leading-none tabular-nums tracking-tight text-text-primary">
                       {formatBRL(card.totalSpent)}
                     </span>
                   </span>
@@ -144,6 +164,35 @@ export function CreditCardList({
                       </>
                     )}
                   </span>
+                  {(() => {
+                    const resolvedId = resolveCardBankId(card, banks)
+                    const linkedBank = resolvedId ? banks.find((b) => b.id === resolvedId) : undefined
+                    if (!linkedBank) return null
+                    return (
+                      <span className="mt-1.5 inline-flex items-center gap-1 text-[10.5px] font-medium text-text-secondary">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: linkedBank.color }}
+                        />
+                        Conta: {linkedBank.name}
+                      </span>
+                    )
+                  })()}
+                  {card.limitCents && card.limitCents > 0 && (
+                    <span className="mt-2 block">
+                      <span className="block h-1 w-full overflow-hidden rounded-full bg-surface-muted">
+                        <span
+                          className={`block h-full rounded-full ${
+                            card.totalSpent >= card.limitCents ? 'bg-danger' : 'bg-accent'
+                          }`}
+                          style={{ width: `${Math.min(100, (card.totalSpent / card.limitCents) * 100)}%` }}
+                        />
+                      </span>
+                      <span className="mt-1 block text-[10px] tabular-nums text-text-tertiary">
+                        {Math.min(100, Math.round((card.totalSpent / card.limitCents) * 100))}% de {formatBRL(card.limitCents)}
+                      </span>
+                    </span>
+                  )}
                 </span>
               </button>
             </div>

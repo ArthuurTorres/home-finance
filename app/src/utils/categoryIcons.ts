@@ -66,6 +66,48 @@ const NAME_TO_KEY: Record<string, string> = {
   outros: 'outros',
 }
 
+import type { TransactionType } from './finance'
+
+const INCOME_ICON_PREFIX = 'income:'
+
+const INCOME_NAME_HINTS = new Set([
+  'salário', 'salario', 'freelance', 'freela', 'investimentos', 'rendimentos',
+  'reembolso', 'pró-labore', 'pro-labore', 'bônus', 'bonus', 'outros ganhos',
+  'receita', 'receitas', 'comissão', 'comissao', 'dividendos',
+])
+
+export function getCategoryType(
+  category: string,
+  categoryTypes?: Record<string, TransactionType>
+): TransactionType {
+  const explicit = categoryTypes?.[category]
+  if (explicit === 'income' || explicit === 'expense') return explicit
+  return INCOME_NAME_HINTS.has(category.trim().toLowerCase()) ? 'income' : 'expense'
+}
+
+export function encodeCategoryIcon(
+  iconKey: string | undefined | null,
+  type: TransactionType
+): string | null {
+  const clean = iconKey?.trim() || ''
+  if (type === 'income') {
+    return `${INCOME_ICON_PREFIX}${clean || 'carteira'}`
+  }
+  return clean || null
+}
+
+export function decodeCategoryIcon(raw: string | undefined | null): {
+  icon: string | null
+  type: TransactionType
+} {
+  if (!raw) return { icon: null, type: 'expense' }
+  if (raw.startsWith(INCOME_ICON_PREFIX)) {
+    const rest = raw.slice(INCOME_ICON_PREFIX.length).trim()
+    return { icon: rest || 'carteira', type: 'income' }
+  }
+  return { icon: raw, type: 'expense' }
+}
+
 /**
  * Ícone da categoria: prioriza o ícone escolhido pelo usuário (`customIcons`),
  * depois tenta casar pelo nome e por fim cai no genérico.

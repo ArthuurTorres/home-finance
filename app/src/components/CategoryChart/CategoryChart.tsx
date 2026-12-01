@@ -39,14 +39,14 @@ export function CategoryChart() {
 
   if (data.length === 0) {
     return (
-      <div className="card p-6 flex items-center justify-center min-h-[200px]">
+      <div className="card p-6 h-full flex items-center justify-center min-h-[200px]">
         <p className="text-sm text-text-tertiary">Sem despesas neste mês</p>
       </div>
     )
   }
 
   return (
-    <div className="card p-5 flex flex-col gap-4">
+    <div className="card p-6 h-full flex flex-col gap-4">
       <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
         Gastos por Categoria
       </h3>

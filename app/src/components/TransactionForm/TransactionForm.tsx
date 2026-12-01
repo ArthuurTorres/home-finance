@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
+import { AlertCircle, Plus, UserCheck } from 'lucide-react'
 import { useExpenseStore } from '../../store/useExpenseStore'
-import { parseBRL, formatBRL, getInstallmentValue, ESSENTIALITY_OPTIONS, PRIVACY_OPTIONS } from '../../utils/finance'
+import { useOptionalAuth } from '../../contexts/AuthContext'
+import { parseBRL, formatBRL, getInstallmentValue, ESSENTIALITY_OPTIONS } from '../../utils/finance'
 import type { Category, CardId, TransactionType, Member, MemberAvatar, Essentiality, Scope } from '../../utils/finance'
 import { CreditCard } from '../CreditCard/CreditCard'
 import { AvatarIcon } from '../AvatarIcon/AvatarIcon'
-import { getCategoryIcon } from '../../utils/categoryIcons'
+import { CATEGORY_ICON_CATALOG, getCategoryIcon, getCategoryType } from '../../utils/categoryIcons'
 
 interface FormState {
   description: string
@@ -57,10 +59,33 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
   const filters = useExpenseStore((s) => s.filters)
   const categories = useExpenseStore((s) => s.categories)
   const categoryIcons = useExpenseStore((s) => s.categoryIcons)
+  const categoryTypes = useExpenseStore((s) => s.categoryTypes)
+  const addCategory = useExpenseStore((s) => s.addCategory)
+  const setCategoryIcon = useExpenseStore((s) => s.setCategoryIcon)
   const cards = useExpenseStore((s) => s.cards)
   const banks = useExpenseStore((s) => s.banks)
   const members = useExpenseStore((s) => s.members)
+  const activeMemberId = useExpenseStore((s) => s.activeMemberId)
   const activeScope = useExpenseStore((s) => s.activeScope)
+  const auth = useOptionalAuth()
+  const authUser = auth?.user
+
+  // No espaço Pessoal a pessoa logada entra sempre como responsável automaticamente
+  const personalMember =
+    members.find((m) => m.id === activeMemberId) ??
+    members.find((m) => authUser?.id && (m.userId === authUser.id || m.id === authUser.id)) ??
+    members[0]
+  const personalResponsibleId = personalMember?.id ?? authUser?.id ?? undefined
+  const personalDisplayName =
+    personalMember?.name ??
+    (authUser?.user_metadata?.display_name as string | undefined)?.trim() ??
+    authUser?.email?.split('@')[0] ??
+    'Você'
+
+  const [inlineCatOpen, setInlineCatOpen] = useState(false)
+  const [inlineCatName, setInlineCatName] = useState('')
+  const [inlineCatIcon, setInlineCatIcon] = useState('alimentacao')
+  const [showIconGrid, setShowIconGrid] = useState(false)
 
   const getInitials = (name: string) => {
     const parts = name.trim().split(/\s+/)
@@ -117,16 +142,18 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
         amountRef.current?.focus()
       }
     } else {
+      const expenseCats = categories.filter((c) => getCategoryType(c, categoryTypes) === 'expense')
       setForm((f) => ({
         ...INITIAL_FORM,
         scope: activeScope,
-        category: categories[0] ?? '',
+        memberId: activeScope === 'personal' ? personalResponsibleId : f.memberId,
+        category: expenseCats[0] ?? '',
         cardId: (filters.cardId !== 'all' ? filters.cardId : f.cardId) || (cards[0]?.id ?? ''),
         bankId: '',
         isRecurring: false,
       }))
     }
-  }, [editingId, expenses, filters.cardId, cards, banks])
+  }, [editingId, expenses, filters.cardId, cards, banks, activeScope, personalResponsibleId])
 
   function handleAmountChange(e: React.ChangeEvent<HTMLInputElement>) {
     const raw = e.target.value
@@ -176,22 +203,35 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const amountCents = parseBRL(form.amount.replace(/\./g, ''))
+    if (!form.category.trim()) {
+      setTouched((t) => ({ ...t, category: true }))
+      return
+    }
     if (!form.description.trim() || amountCents <= 0) return
     if (bankNeeded && !form.bankId) return
     if (saving) return
 
     setSaving(true)
 
+    const showOriginSection = !isFixedExpense || (Boolean(editingId) && form.isPaid)
+
     // Receita não tem cartão: sempre Dinheiro/PIX/Débito.
-    // Despesa: usa o selecionado, ou o filtro ativo, ou o primeiro cartão disponível.
+    // Despesa fixa não paga não define pagamento/responsável no cadastro (vai na hora de pagar).
     const resolvedCardId =
-      form.type === 'income'
+      form.type === 'income' || !showOriginSection
         ? ('cash' as CardId)
         : form.cardId || (filters.cardId !== 'all' ? filters.cardId : '') || (cards[0]?.id ?? 'cash')
 
     // Contas comuns entram quitadas; só as fixas ficam pendentes para pagamento manual.
     // Parceladas continuam pendentes: as parcelas futuras são dívida.
     const isPaid = form.isPaid || (!form.isRecurring && form.installments <= 1)
+
+    const resolvedMemberId =
+      activeScope === 'personal'
+        ? personalResponsibleId
+        : showOriginSection
+          ? (form.memberId || undefined)
+          : undefined
 
     const payload = {
       description: form.description.trim(),
@@ -202,14 +242,14 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
       category: form.category,
       cardId: resolvedCardId,
       bankId: bankNeeded ? form.bankId : undefined,
-      memberId: form.memberId || undefined,
+      memberId: resolvedMemberId,
       isPaid,
       isRecurring: form.isRecurring,
       paidInstallments: isPaid ? form.installments : 0,
       type: form.type,
       essentiality: form.type === 'income' ? null : form.essentiality,
       tags: form.tags,
-      scope: form.scope,
+      scope: editingId ? form.scope : activeScope,
     }
 
     if (editingId) {
@@ -221,6 +261,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
     setForm({
       ...INITIAL_FORM,
       scope: activeScope,
+      memberId: activeScope === 'personal' ? personalResponsibleId : undefined,
       cardId: (filters.cardId !== 'all' ? filters.cardId : form.cardId) || (cards[0]?.id ?? ''),
     })
     setTouched({ description: false, amount: false, bank: false, category: false, date: false })
@@ -235,6 +276,7 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
     setForm({
       ...INITIAL_FORM,
       scope: activeScope,
+      memberId: activeScope === 'personal' ? personalResponsibleId : undefined,
       cardId: (filters.cardId !== 'all' ? filters.cardId : form.cardId) || (cards[0]?.id ?? ''),
     })
     setTouched({ description: false, amount: false, bank: false, category: false, date: false })
@@ -243,30 +285,46 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
 
   // Troca de tipo limpa os campos que não se aplicam ao novo tipo
   function changeType(next: TransactionType) {
+    const nextCats = categories.filter((c) => getCategoryType(c, categoryTypes) === next)
+    setInlineCatOpen(false)
+    setInlineCatName('')
+    setInlineCatIcon(next === 'income' ? 'carteira' : 'alimentacao')
+    setShowIconGrid(false)
     setForm((f) => ({
       ...f,
       type: next,
+      category: nextCats[0] ?? '',
       installments: next === 'income' ? 1 : f.installments,
       isPaid: next === 'income' ? false : f.isPaid,
       isRecurring: false,
       cardId: next === 'income' ? ('cash' as CardId) : f.cardId,
       essentiality: null,
-      scope: 'house',
+      scope: activeScope,
+      memberId: activeScope === 'personal' ? personalResponsibleId : f.memberId,
     }))
   }
 
   /**
    * Escolha do passo 1. Aplica o tipo no form antes de mostrar os campos.
-   * Fixa: entra já marcada, pagando por conta (nunca cartão).
+   * Fixa: entra pendente, sem definir responsável ou pagamento até clicar em Pagar.
    */
   function chooseKind(next: 'variable' | 'fixed' | 'income') {
     setKind(next)
     if (next === 'fixed') {
+      const expenseCats = categories.filter((c) => getCategoryType(c, categoryTypes) === 'expense')
+      setInlineCatOpen(false)
+      setInlineCatName('')
+      setInlineCatIcon('alimentacao')
+      setShowIconGrid(false)
       setForm((f) => ({
         ...f,
         type: 'expense' as const,
+        category: expenseCats[0] ?? '',
         isRecurring: true,
+        isPaid: false,
         cardId: 'cash' as CardId,
+        bankId: '',
+        memberId: activeScope === 'personal' ? personalResponsibleId : undefined,
         installments: 1,
       }))
     } else {
@@ -275,14 +333,27 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
   }
 
   const isIncome = form.type === 'income'
+  const targetCatType: TransactionType = isIncome ? 'income' : 'expense'
+  const typeCategories = categories.filter((c) => getCategoryType(c, categoryTypes) === targetCatType)
+  const visibleCategories =
+    editingId && form.category && !typeCategories.includes(form.category)
+      ? [form.category, ...typeCategories]
+      : typeCategories
+  const categoryMissing = form.category.trim().length === 0
   const amountCents = parseBRL(form.amount.replace(/\./g, '').replace(',', '.'))
   const isFixedExpense = !isIncome && form.isRecurring
   const isCashPayment = form.cardId === 'cash'
+  // Na despesa fixa, quem pagou e a forma de pagamento só aparecem ao clicar em Pagar
+  // (ou ao editar uma despesa fixa já paga).
+  const showOriginSection = !isFixedExpense || (Boolean(editingId) && form.isPaid)
   // Receita sempre pede a conta de entrada. Despesa só pede quando o pagamento sai da conta
-  // (dinheiro/PIX) — no cartão o valor vai para a fatura. Despesa fixa escolhe a conta ao pagar.
-  const bankNeeded = isIncome || (isCashPayment && !isFixedExpense)
+  // (dinheiro/PIX) — no cartão o valor vai para a fatura. Despesa fixa escolhe ao pagar.
+  const bankNeeded = isIncome || (isCashPayment && showOriginSection)
   const canSubmit =
-    form.description.trim().length > 0 && amountCents > 0 && (!bankNeeded || form.bankId.length > 0)
+    form.description.trim().length > 0 &&
+    amountCents > 0 &&
+    !categoryMissing &&
+    (!bankNeeded || form.bankId.length > 0)
   const installmentValue = form.installments > 1 ? getInstallmentValue(amountCents, form.installments) : 0
   const isCreditCard = form.cardId !== 'cash'
   const showDueDay = !isIncome && (form.installments > 1 || form.isRecurring)
@@ -291,6 +362,38 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
   const descriptionInvalid = touched.description && form.description.trim().length === 0
   const amountInvalid = touched.amount && amountCents <= 0
   const bankInvalid = touched.bank && bankNeeded && form.bankId.length === 0
+  const categoryInvalid = (touched.category || visibleCategories.length === 0) && categoryMissing
+
+  function handleCreateInlineCategory() {
+    const trimmed = inlineCatName.trim()
+    if (!trimmed) return
+    const existing = categories.find((c) => c.toLowerCase() === trimmed.toLowerCase())
+    if (existing) {
+      if (getCategoryType(existing, categoryTypes) !== targetCatType) {
+        useExpenseStore
+          .getState()
+          .addToast(
+            `Já existe "${existing}" em ${targetCatType === 'income' ? 'despesas' : 'receitas'}. Use outro nome.`,
+            'error'
+          )
+        return
+      }
+      setForm((f) => ({ ...f, category: existing }))
+      setTouched((t) => ({ ...t, category: false }))
+      setInlineCatName('')
+      setInlineCatOpen(false)
+      setShowIconGrid(false)
+      return
+    }
+    const created = addCategory(trimmed, targetCatType)
+    if (!created) return
+    setCategoryIcon(trimmed, inlineCatIcon)
+    setForm((f) => ({ ...f, category: trimmed }))
+    setTouched((t) => ({ ...t, category: false }))
+    setInlineCatName('')
+    setInlineCatOpen(false)
+    setShowIconGrid(false)
+  }
 
   const inputClass = (invalid?: boolean) =>
     `w-full px-4 py-2.5 rounded-xl border bg-surface text-text-primary placeholder-text-tertiary focus:outline-none focus:ring-2 focus:border-accent transition-all text-sm ${
@@ -557,133 +660,276 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
         </div>
 
         <div>
-          <label className={labelClass}>Categoria</label>
-          <div className="flex flex-wrap gap-1.5">
-            {categories.map((cat: string) => {
-              const Icon = getCategoryIcon(cat, categoryIcons)
-              return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setForm({ ...form, category: cat as Category })}
-                aria-pressed={form.category === cat}
-                className={`${chipClass(form.category === cat)} inline-flex items-center gap-1.5`}
-              >
-                <Icon className="w-3 h-3" strokeWidth={2.5} />
-                {cat}
-              </button>
-              )
-            })}
-          </div>
-        </div>
-      </div>
+          <label className={labelClass}>
+            Categoria de {isIncome ? 'receita' : 'despesa'}
+            <span className="ml-1.5 text-danger" aria-hidden="true">*</span>
+            {categoryInvalid && (
+              <span className="ml-2 text-[10px] font-medium normal-case tracking-normal text-danger">
+                anexe ou crie uma categoria
+              </span>
+            )}
+          </label>
 
-      {/* ── Seção 3: Origem do dinheiro ── */}
-      <SectionHeader title="Origem" step={3} />
-
-      {/* Membro Responsável */}
-      {members.length > 0 && (
-        <div>
-          <label className={labelClass}>{isIncome ? 'Quem recebeu?' : 'Quem pagou?'}</label>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setForm((f) => ({ ...f, memberId: undefined }))}
-              className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
-                !form.memberId
-                  ? 'border-accent bg-accent/10 text-accent'
-                  : 'border-border bg-surface text-text-tertiary hover:border-text-tertiary/30'
-              }`}
+          {visibleCategories.length === 0 && (
+            <div
+              role="alert"
+              className="mb-2.5 flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs text-text-primary"
             >
-              Sem responsável
-            </button>
-            {members.map((member: Member) => (
-              <button
-                key={member.id}
-                type="button"
-                onClick={() => setForm((f) => ({ ...f, memberId: member.id }))}
-                className={`flex items-center gap-2 px-3 py-2 rounded-xl border transition-all ${
-                  form.memberId === member.id
-                    ? 'border-accent bg-accent/10 shadow-sm'
-                    : 'border-border bg-surface hover:border-text-tertiary/30'
-                }`}
-              >
-                <div
-                  className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: member.color }}
-                >
-                  {renderAvatarContent(member.avatar, member.name)}
-                </div>
-                <span className={`text-xs font-medium truncate max-w-[100px] ${
-                  form.memberId === member.id ? 'text-accent' : 'text-text-secondary'
-                }`}>
-                  {member.name}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* --- Conta de entrada (só receita) --- */}
-      {isIncome && bankField}
-
-      {/* --- Campos exclusivos de despesa --- */}
-      {!isIncome && (
-        <>
-          {/* Método de Pagamento — despesa fixa não tem forma de pagamento:
-              a conta é escolhida na hora de marcar como paga */}
-          {!isFixedExpense ? (
-            <div>
-              <label className={labelClass}>Forma de pagamento</label>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setForm((f) => ({ ...f, cardId: 'cash' as CardId }))}
-                  className={`w-24 h-14 rounded-xl border-2 flex flex-col items-center justify-center gap-1 transition-all duration-200 ${
-                    form.cardId === 'cash'
-                      ? 'border-accent bg-accent/10 shadow-sm'
-                      : 'border-border bg-surface-muted hover:border-text-tertiary/30'
-                  }`}
-                  aria-label="Selecionar Dinheiro, PIX ou Débito"
-                  aria-pressed={form.cardId === 'cash'}
-                >
-                  <svg className={`w-5 h-5 ${form.cardId === 'cash' ? 'text-accent' : 'text-text-tertiary'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
-                  </svg>
-                  <span className={`text-[9px] font-bold uppercase tracking-tight leading-none ${form.cardId === 'cash' ? 'text-accent' : 'text-text-tertiary'}`}>
-                    Dinheiro/PIX
-                  </span>
-                </button>
-
-                {cards.map((card) => (
-                  <CreditCard
-                    key={card.id}
-                    id={card.id}
-                    name={card.name}
-                    color={card.color}
-                    isSelected={form.cardId === card.id}
-                    onSelect={(id) => setForm((f) => ({ ...f, cardId: id as CardId }))}
-                  />
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="flex items-start gap-2.5 rounded-xl border border-dashed border-warning/30 bg-warning/[0.06] px-4 py-3">
-              <svg className="mt-0.5 h-4 w-4 shrink-0 text-warning" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <p className="text-xs leading-relaxed text-text-secondary">
-                <span className="font-semibold text-warning">Despesa fixa não tem forma de pagamento aqui.</span>{' '}
-                A conta de pagamento é escolhida quando você marcar como paga.
-              </p>
+              <AlertCircle size={15} className="mt-0.5 shrink-0 text-warning" />
+              <span>
+                Nenhuma categoria de <strong>{isIncome ? 'receita' : 'despesa'}</strong> cadastrada ainda.
+                Crie e anexe uma categoria abaixo para conseguir registrar.
+              </span>
             </div>
           )}
 
-          {/* Conta de origem: só quando o dinheiro sai da conta (dinheiro/PIX) */}
-          {bankNeeded && bankField}
+          <div className="flex flex-wrap gap-1.5">
+            {visibleCategories.map((cat: string) => {
+              const Icon = getCategoryIcon(cat, categoryIcons)
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setForm({ ...form, category: cat as Category })
+                    setTouched((t) => ({ ...t, category: true }))
+                  }}
+                  aria-pressed={form.category === cat}
+                  className={`${chipClass(form.category === cat)} inline-flex items-center gap-1.5`}
+                >
+                  <Icon className="w-3 h-3" strokeWidth={2.5} />
+                  {cat}
+                </button>
+              )
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setInlineCatOpen((open) => !open)
+                setShowIconGrid(false)
+              }}
+              aria-expanded={inlineCatOpen || visibleCategories.length === 0}
+              className="inline-flex items-center gap-1 rounded-lg border border-dashed border-accent/50 bg-accent/5 px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/10"
+            >
+              <Plus size={12} strokeWidth={2.5} />
+              Nova categoria
+            </button>
+          </div>
 
-          {isCreditCard && (
+          {visibleCategories.length > 0 && categoryMissing && (
+            <p className={`mt-1.5 text-[11px] ${touched.category ? 'text-danger font-medium' : 'text-text-tertiary'}`}>
+              É necessário anexar uma categoria de {isIncome ? 'receita' : 'despesa'} antes de salvar.
+            </p>
+          )}
+
+          {(inlineCatOpen || visibleCategories.length === 0) && (
+            <div
+              role="region"
+              aria-label="Criar nova categoria"
+              className="mt-2.5 space-y-2.5 rounded-xl border border-border bg-surface-muted/70 p-3"
+            >
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowIconGrid((v) => !v)}
+                  title="Escolher ícone da categoria"
+                  aria-label="Escolher ícone da categoria"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-text-secondary hover:border-accent hover:text-accent transition-colors"
+                >
+                  {(() => {
+                    const ChosenIcon = CATEGORY_ICON_CATALOG.find((o) => o.key === inlineCatIcon)?.icon
+                    return ChosenIcon ? <ChosenIcon size={16} /> : <Plus size={16} />
+                  })()}
+                </button>
+                <input
+                  type="text"
+                  value={inlineCatName}
+                  onChange={(e) => setInlineCatName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      handleCreateInlineCategory()
+                    }
+                  }}
+                  placeholder={isIncome ? 'Ex: Salário, Freelance, Reembolso...' : 'Ex: Mercado, Transporte, Luz...'}
+                  aria-label="Nome da nova categoria"
+                  className="flex-1 min-w-0 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-text-primary placeholder:text-text-tertiary focus:border-accent focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={!inlineCatName.trim()}
+                  onClick={handleCreateInlineCategory}
+                  className="shrink-0 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-40 transition-colors"
+                >
+                  Criar e anexar
+                </button>
+                {visibleCategories.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInlineCatOpen(false)
+                      setShowIconGrid(false)
+                    }}
+                    className="shrink-0 rounded-lg px-2 py-1.5 text-xs text-text-tertiary hover:text-text-primary"
+                  >
+                    Cancelar
+                  </button>
+                )}
+              </div>
+
+              {showIconGrid && (
+                <div className="grid grid-cols-8 gap-1 rounded-lg border border-border bg-surface p-1.5 max-h-32 overflow-y-auto scrollbar-thin">
+                  {CATEGORY_ICON_CATALOG.map(({ key, label, icon: Icon }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      title={label}
+                      aria-label={label}
+                      onClick={() => {
+                        setInlineCatIcon(key)
+                        setShowIconGrid(false)
+                      }}
+                      className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
+                        inlineCatIcon === key
+                          ? 'bg-accent text-white'
+                          : 'text-text-secondary hover:bg-surface-muted'
+                      }`}
+                    >
+                      <Icon size={15} />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── Seção 3: Origem do dinheiro (oculto no cadastro de despesa fixa) ── */}
+      {showOriginSection && (
+        <>
+          <SectionHeader title="Origem" step={3} />
+
+          {/* Membro Responsável */}
+          {activeScope === 'personal' ? (
+            <div>
+              <label className={labelClass}>{isIncome ? 'Quem recebeu?' : 'Responsável'}</label>
+              <div className="inline-flex items-center gap-2 rounded-xl border border-accent/30 bg-accent/8 px-3 py-2">
+                {personalMember ? (
+                  <div
+                    className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: personalMember.color }}
+                  >
+                    {renderAvatarContent(personalMember.avatar, personalMember.name)}
+                  </div>
+                ) : (
+                  <UserCheck size={15} className="text-accent shrink-0" />
+                )}
+                <span className="text-xs font-semibold text-accent">{personalDisplayName}</span>
+                <span className="text-[10px] text-text-tertiary">· automático no Pessoal</span>
+              </div>
+            </div>
+          ) : members.length > 0 && (
+            <div>
+              <label className={labelClass}>{isIncome ? 'Quem recebeu?' : 'Quem pagou?'}</label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, memberId: undefined }))}
+                  className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
+                    !form.memberId
+                      ? 'border-accent bg-accent/10 text-accent'
+                      : 'border-border bg-surface text-text-tertiary hover:border-text-tertiary/30'
+                  }`}
+                >
+                  Sem responsável
+                </button>
+                {members.map((member: Member) => (
+                  <button
+                    key={member.id}
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, memberId: member.id }))}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-xl border transition-all ${
+                      form.memberId === member.id
+                        ? 'border-accent bg-accent/10 shadow-sm'
+                        : 'border-border bg-surface hover:border-text-tertiary/30'
+                    }`}
+                  >
+                    <div
+                      className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: member.color }}
+                    >
+                      {renderAvatarContent(member.avatar, member.name)}
+                    </div>
+                    <span className={`text-xs font-medium truncate max-w-[100px] ${
+                      form.memberId === member.id ? 'text-accent' : 'text-text-secondary'
+                    }`}>
+                      {member.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* --- Conta de entrada (só receita) --- */}
+          {isIncome && bankField}
+
+          {/* --- Método de pagamento (despesa variável ou fixa já paga) --- */}
+          {!isIncome && (
+            <>
+              <div>
+                <label className={labelClass}>Forma de pagamento</label>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, cardId: 'cash' as CardId }))}
+                    className={`w-[108px] aspect-[1.586] shrink-0 rounded-2xl border-2 flex flex-col items-center justify-center gap-1 transition-all duration-200 ${
+                      form.cardId === 'cash'
+                        ? 'border-accent bg-accent/10 shadow-sm -translate-y-0.5'
+                        : 'border-border bg-surface-muted hover:border-text-tertiary/30'
+                    }`}
+                    aria-label="Selecionar Dinheiro, PIX ou Débito"
+                    aria-pressed={form.cardId === 'cash'}
+                  >
+                    <svg className={`w-5 h-5 ${form.cardId === 'cash' ? 'text-accent' : 'text-text-tertiary'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                    </svg>
+                    <span className={`text-[9px] font-bold uppercase tracking-tight leading-none ${form.cardId === 'cash' ? 'text-accent' : 'text-text-tertiary'}`}>
+                      Dinheiro/PIX
+                    </span>
+                  </button>
+
+                  {cards.map((card) => (
+                    <CreditCard
+                      key={card.id}
+                      id={card.id}
+                      name={card.name}
+                      color={card.color}
+                      isSelected={form.cardId === card.id}
+                      onSelect={(id) => setForm((f) => ({ ...f, cardId: id as CardId, installments: isFixedExpense ? 1 : f.installments }))}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Conta de origem: só quando o dinheiro sai da conta (dinheiro/PIX) */}
+              {bankNeeded && bankField}
+            </>
+          )}
+        </>
+      )}
+
+      {/* --- Detalhes exclusivos de despesa --- */}
+      {!isIncome && (
+        <>
+          {isFixedExpense && !showOriginSection && (
+            <p className="rounded-xl border border-warning/25 bg-warning/5 px-3.5 py-2.5 text-xs text-text-secondary">
+              Quem pagou e a forma de pagamento serão escolhidos depois, ao clicar em <strong className="text-text-primary">Pagar</strong>.
+            </p>
+          )}
+
+          {isCreditCard && !isFixedExpense && (
             <div>
               <label className={labelClass}>Parcelas</label>
               <div className="flex flex-wrap gap-1.5">
@@ -728,50 +974,6 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
               </select>
             </div>
           )}
-
-          {/* Conta Paga + Despesa Fixa */}
-          <div className="grid grid-cols-2 gap-3">
-            <label htmlFor="isPaid" className="flex items-center gap-3 p-3 rounded-xl border border-border hover:border-accent/50 cursor-pointer transition-all bg-surface">
-              <input
-                id="isPaid"
-                type="checkbox"
-                checked={form.isPaid}
-                onChange={(e) => setForm({ ...form, isPaid: e.target.checked })}
-                className="w-5 h-5 rounded border-border text-accent focus:ring-accent/30"
-              />
-              <div>
-                <p className="text-sm font-medium text-text-primary">Conta paga</p>
-                <p className="text-xs text-text-secondary">Já quitada</p>
-              </div>
-            </label>
-            {form.cardId === 'cash' ? (
-              <label htmlFor="isRecurring" className="flex items-center gap-3 p-3 rounded-xl border border-border hover:border-accent/50 cursor-pointer transition-all bg-surface">
-                <input
-                  id="isRecurring"
-                  type="checkbox"
-                  checked={form.isRecurring}
-                  onChange={(e) => setForm({ ...form, isRecurring: e.target.checked })}
-                  className="w-5 h-5 rounded border-border text-accent focus:ring-accent/30"
-                />
-                <div>
-                  <p className="text-sm font-medium text-text-primary">Despesa fixa</p>
-                  <p className="text-xs text-text-secondary">Recorrente todo mês</p>
-                </div>
-              </label>
-            ) : (
-              <div className="flex items-center gap-3 p-3 rounded-xl border border-border/40 bg-surface-muted opacity-50 cursor-not-allowed" title="Despesas fixas não se aplicam a cartão de crédito">
-                <input
-                  type="checkbox"
-                  disabled
-                  className="w-5 h-5 rounded border-border text-text-tertiary"
-                />
-                <div>
-                  <p className="text-sm font-medium text-text-tertiary">Despesa fixa</p>
-                  <p className="text-xs text-text-tertiary">Apenas para Dinheiro/Débito</p>
-                </div>
-              </div>
-            )}
-          </div>
 
           {/* Essencialidade do gasto */}
           <div>
@@ -818,28 +1020,6 @@ export function TransactionForm({ onSuccess }: TransactionFormProps) {
           </div>
         </label>
       )}
-
-      {/* Privacidade da transação */}
-      <div>
-        <label className={labelClass}>Quem pode ver?</label>
-        <div className="flex gap-2">
-          {PRIVACY_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => setForm((f) => ({ ...f, scope: opt.value }))}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
-                form.scope === opt.value
-                  ? 'border-accent bg-accent/10 text-accent shadow-sm'
-                  : 'border-border bg-surface text-text-tertiary hover:border-text-tertiary/30'
-              }`}
-            >
-              <span>{opt.emoji}</span>
-              <span>{opt.label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
 
       {/* Botões — fixo no rodapé do formulário */}
       <div className="sticky bottom-0 -mx-6 px-6 pt-3 pb-1 bg-surface/90 backdrop-blur-sm border-t border-border">

@@ -1,6 +1,7 @@
 import { supabase } from './supabase'
 import { getMyProfile } from './profile'
 import { useExpenseStore } from '../store/useExpenseStore'
+import type { Member, MemberAvatar } from '../utils/finance'
 
 /**
  * O tour de boas-vindas só aparece para quem nunca o viu (onboarded_at nulo).
@@ -18,21 +19,21 @@ export async function finishOnboarding(): Promise<void> {
   if (error) throw error
 }
 
-/** After finishing onboarding, auto-add the user as a member of their current household.
- *  This runs after finishOnboarding() succeeds and ensures the user appears
- *  in the "Quem pagou?" / Member Balance screens immediately. */
-export async function autoAddMemberOnHousehold(householdId?: string): Promise<void> {
+/**
+ * Sincroniza nome, cor e avatar do usuário logado com o seu rótulo em `public.members`
+ * e no Zustand (`members` + `activeMemberId`), evitando o nome do e-mail e evitando duplicatas
+ * entre a linha criada pelo trigger no Supabase (`id` aleatório + `user_id`) e a store local.
+ */
+export async function syncMyMemberProfile(
+  householdId?: string,
+  override?: { name?: string; color?: string; avatar?: MemberAvatar }
+): Promise<void> {
   try {
-    // Get the user's profile / current household
-    await (supabase as any).rpc('ensure_profile', {
-      p_display_name: undefined,
-    }).catch(() => ({ error: null }))
-
+    const profile = await getMyProfile().catch(() => null)
     const { data: { user } } = await (supabase as any).auth.getUser()
-    if (!user) return // not logged in — don't block
+    if (!user) return
 
-    // Use provided householdId or try to fetch the current household the user is in
-    let finalHouseholdId = householdId
+    let finalHouseholdId = householdId || useExpenseStore.getState().householdId || undefined
     if (!finalHouseholdId) {
       try {
         const { data: links, error: linkError } = await (supabase as any)
@@ -44,24 +45,117 @@ export async function autoAddMemberOnHousehold(householdId?: string): Promise<vo
           finalHouseholdId = links[0].household_id
         }
       } catch {
-        // ignored — if we can't fetch household, just skip
+        // ignored
       }
     }
 
-    // Add the member to the Zustand store if we have a household
-    if (finalHouseholdId) {
-      const member: import('../utils/finance').Member = {
-        id: user.id,
-        name: user.user_metadata?.display_name || user.email?.split('@')[0] || 'Membro',
-        color: '#f97316', // terracota padrão
-        avatar: null,
+    if (!finalHouseholdId) return
+
+    const resolvedName =
+      override?.name?.trim() ||
+      profile?.display_name?.trim() ||
+      (user.user_metadata?.display_name as string | undefined)?.trim() ||
+      user.email?.split('@')[0] ||
+      'Membro'
+
+    const resolvedColor = override?.color || profile?.color || '#f97316'
+    const resolvedAvatar: MemberAvatar =
+      override?.avatar !== undefined
+        ? override.avatar
+        : ((profile?.avatar as MemberAvatar | null) ?? null)
+
+    // Procura primeiro no Supabase qual linha em `public.members` pertence a este `user_id` nesta casa
+    // (o trigger `ensure_member_label` cria com `id = gen_random_uuid()`, diferente de `user.id`).
+    let serverMemberId: string | undefined
+    try {
+      const { data: serverRows } = await supabase
+        .from('members')
+        .select('id, user_id')
+        .eq('household_id', finalHouseholdId)
+        .eq('user_id', user.id)
+
+      if (serverRows && serverRows.length > 0) {
+        // Prioriza uma linha que não seja a duplicata legada `id === user.id`, se houver mais de uma
+        const primary = serverRows.find((r) => r.id !== user.id) ?? serverRows[0]
+        serverMemberId = primary.id
+
+        await supabase
+          .from('members')
+          .update({
+            name: resolvedName,
+            color: resolvedColor,
+            avatar: resolvedAvatar,
+          })
+          .eq('id', serverMemberId)
+
+        // Remove eventuais linhas duplicadas antigas do mesmo user_id
+        const extras = serverRows.filter((r) => r.id !== serverMemberId).map((r) => r.id)
+        if (extras.length > 0) {
+          await supabase.from('members').delete().in('id', extras)
+        }
       }
-      // Use the member slice from the expense store
-      ;(useExpenseStore as any).getState().addMember(member)
+    } catch {
+      // Offline / mock fallback: segue atualizando o store local normalmente
     }
+
+    const store = useExpenseStore.getState()
+    const emailPrefix = user.email?.split('@')[0]?.toLowerCase()
+    const matchingLocal = store.members.filter(
+      (m) =>
+        m.id === serverMemberId ||
+        m.userId === user.id ||
+        m.id === user.id ||
+        (emailPrefix && m.name.trim().toLowerCase() === emailPrefix)
+    )
+
+    const targetId =
+      serverMemberId ??
+      matchingLocal.find((m) => m.id !== user.id)?.id ??
+      matchingLocal[0]?.id ??
+      user.id
+
+    // Reaponta despesas de duplicatas locais para o id canônico antes de limpar duplicatas
+    const duplicateIds = matchingLocal.filter((m) => m.id !== targetId).map((m) => m.id)
+    if (duplicateIds.length > 0) {
+      const dupSet = new Set(duplicateIds)
+      useExpenseStore.setState((s) => ({
+        expenses: s.expenses.map((e) =>
+          e.memberId && dupSet.has(e.memberId) ? { ...e, memberId: targetId } : e
+        ),
+        members: s.members.filter((m) => !dupSet.has(m.id)),
+      }))
+    }
+
+    const existsInStore = useExpenseStore.getState().members.some((m) => m.id === targetId)
+    if (existsInStore) {
+      useExpenseStore.getState().updateMember(targetId, {
+        name: resolvedName,
+        color: resolvedColor,
+        avatar: resolvedAvatar,
+        userId: user.id,
+      })
+    } else {
+      const member: Member = {
+        id: targetId,
+        userId: user.id,
+        name: resolvedName,
+        color: resolvedColor,
+        avatar: resolvedAvatar,
+      }
+      useExpenseStore.getState().addMember(member)
+    }
+
+    useExpenseStore.getState().setActiveMember(targetId)
   } catch {
     // Silently fail — não pode bloquear o onboarding se isso falhar
   }
+}
+
+export async function autoAddMemberOnHousehold(
+  householdId?: string,
+  override?: { name?: string; color?: string; avatar?: MemberAvatar }
+): Promise<void> {
+  return syncMyMemberProfile(householdId, override)
 }
 
 /**

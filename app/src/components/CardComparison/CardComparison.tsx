@@ -70,6 +70,24 @@ export function CardComparison({ summaries, onBack }: CardComparisonProps) {
       ),
     },
     {
+      label: 'Limite',
+      render: (card) => (
+        <span className="text-[13px] font-medium tabular-nums text-text-primary">
+          {card.limitCents && card.limitCents > 0 ? formatBRL(card.limitCents) : '—'}
+        </span>
+      ),
+    },
+    {
+      label: 'Fechamento / Vencimento',
+      render: (card) => (
+        <span className="text-[12px] tabular-nums text-text-secondary">
+          {card.closingDay || card.dueDay
+            ? `${card.closingDay ? `Fecha ${card.closingDay}` : ''}${card.closingDay && card.dueDay ? ' · ' : ''}${card.dueDay ? `Vence ${card.dueDay}` : ''}`
+            : '—'}
+        </span>
+      ),
+    },
+    {
       label: 'Cor',
       render: (card) => (
         <span className="flex items-center gap-1.5">
@@ -140,7 +158,7 @@ export function CardComparison({ summaries, onBack }: CardComparisonProps) {
                 style={{ animationDelay: `${index * 60}ms` }}
               >
                 <div
-                  className="overflow-hidden rounded-xl"
+                  className="w-full max-w-[180px] overflow-hidden rounded-xl"
                   style={{ boxShadow: `0 10px 24px -14px ${card.color}77` }}
                 >
                   <CardArt card={card} />
@@ -177,8 +195,7 @@ export function CardComparison({ summaries, onBack }: CardComparisonProps) {
       </div>
 
       <p className="px-1 text-[11px] leading-relaxed text-text-tertiary">
-        Limite e dia de vencimento ainda não fazem parte do cadastro de cartões — quando esses campos
-        existirem, aparecem aqui automaticamente.
+        Você pode editar limite, fechamento e vencimento de cada cartão em Gerenciar cartões.
       </p>
     </div>
   )

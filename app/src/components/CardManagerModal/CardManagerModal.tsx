@@ -3,25 +3,29 @@ import { CreditCard, Plus, Pencil, Trash2 } from 'lucide-react'
 import { useExpenseStore } from '../../store/useExpenseStore'
 import { ManagerShell } from '../ManagerShell/ManagerShell'
 import { DeleteWithRedirectModal } from '../DeleteWithRedirectModal/DeleteWithRedirectModal'
-import type { CreditCardDef } from '../../utils/finance'
+import { CardArt } from '../CardArt/CardArt'
+import { formatBRL, parseBRL, resolveCardBankId, type CreditCardDef } from '../../utils/finance'
 
 interface CardManagerModalProps {
   isOpen: boolean
   onClose: () => void
+  initialEditCard?: CreditCardDef | null
 }
 
 type Mode = 'list' | 'add' | 'edit'
 
 const CARD_COLORS = [
-  '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316',
-  '#eab308', '#22c55e', '#14b8a6', '#0ea5e9', '#475569',
+  '#18181b', '#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316',
+  '#eab308', '#22c55e', '#14b8a6', '#0ea5e9',
 ]
 
-export function CardManagerModal({ isOpen, onClose }: CardManagerModalProps) {
+export function CardManagerModal({ isOpen, onClose, initialEditCard }: CardManagerModalProps) {
   const cards = useExpenseStore((s) => s.cards)
+  const banks = useExpenseStore((s) => s.banks)
   const addCard = useExpenseStore((s) => s.addCard)
   const updateCard = useExpenseStore((s) => s.updateCard)
   const removeCard = useExpenseStore((s) => s.removeCard)
+  const addBank = useExpenseStore((s) => s.addBank)
   const expenses = useExpenseStore((s) => s.expenses)
 
   const [mode, setMode] = useState<Mode>('list')
@@ -30,16 +34,38 @@ export function CardManagerModal({ isOpen, onClose }: CardManagerModalProps) {
 
   const [name, setName] = useState('')
   const [color, setColor] = useState(CARD_COLORS[0])
+  const [limitText, setLimitText] = useState('')
+  const [closingDay, setClosingDay] = useState('')
+  const [dueDay, setDueDay] = useState('')
+  const [selectedBankId, setSelectedBankId] = useState<string>('')
   const nameRef = useRef<HTMLInputElement>(null)
 
+  const resetForm = () => {
+    setName('')
+    setColor(CARD_COLORS[0])
+    setLimitText('')
+    setClosingDay('')
+    setDueDay('')
+    setSelectedBankId('')
+  }
+
   useEffect(() => {
-    if (isOpen) {
-      setMode('list')
-      setEditingCard(null)
-      setName('')
-      setColor(CARD_COLORS[0])
+    if (!isOpen) return
+    if (initialEditCard) {
+      setEditingCard(initialEditCard)
+      setName(initialEditCard.name)
+      setColor(initialEditCard.color)
+      setLimitText(initialEditCard.limitCents ? formatBRL(initialEditCard.limitCents).replace(/[^\d,]/g, '') : '')
+      setClosingDay(initialEditCard.closingDay ? String(initialEditCard.closingDay) : '')
+      setDueDay(initialEditCard.dueDay ? String(initialEditCard.dueDay) : '')
+      setSelectedBankId(resolveCardBankId(initialEditCard, banks) ?? '')
+      setMode('edit')
+      return
     }
-  }, [isOpen])
+    setMode('list')
+    setEditingCard(null)
+    resetForm()
+  }, [isOpen, initialEditCard, banks])
 
   useEffect(() => {
     if (mode === 'add' || mode === 'edit') {
@@ -47,26 +73,50 @@ export function CardManagerModal({ isOpen, onClose }: CardManagerModalProps) {
     }
   }, [mode])
 
+  const parseDay = (raw: string): number | undefined => {
+    const n = parseInt(raw, 10)
+    return n >= 1 && n <= 28 ? n : undefined
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     const trimmed = name.trim()
     if (!trimmed) return
 
+    let resolvedBankId = selectedBankId || 'none'
+    if (selectedBankId === '__create__') {
+      const createdBank = addBank({ name: trimmed, color })
+      resolvedBankId = createdBank.id
+    }
+
+    const parsedLimit = limitText.trim() ? parseBRL(limitText.replace(/\./g, '')) : 0
+    const cardPayload = {
+      name: trimmed,
+      color,
+      limitCents: parsedLimit > 0 ? parsedLimit : undefined,
+      closingDay: parseDay(closingDay),
+      dueDay: parseDay(dueDay),
+      bankId: resolvedBankId,
+    }
+
     if (mode === 'add') {
-      addCard({ name: trimmed, color })
+      addCard(cardPayload)
     } else if (editingCard) {
-      updateCard(editingCard.id, { name: trimmed, color })
+      updateCard(editingCard.id, cardPayload)
     }
     setMode('list')
     setEditingCard(null)
-    setName('')
-    setColor(CARD_COLORS[0])
+    resetForm()
   }
 
   const startEdit = (card: CreditCardDef) => {
     setEditingCard(card)
     setName(card.name)
     setColor(card.color)
+    setLimitText(card.limitCents ? formatBRL(card.limitCents).replace(/[^\d,]/g, '') : '')
+    setClosingDay(card.closingDay ? String(card.closingDay) : '')
+    setDueDay(card.dueDay ? String(card.dueDay) : '')
+    setSelectedBankId(resolveCardBankId(card, banks) ?? '')
     setMode('edit')
   }
 
@@ -147,6 +197,85 @@ export function CardManagerModal({ isOpen, onClose }: CardManagerModalProps) {
             </div>
           </div>
 
+          <div className="grid grid-cols-3 gap-2.5">
+            <div>
+              <label
+                htmlFor="card-limit"
+                className="block text-[11px] font-medium text-text-secondary mb-1 uppercase tracking-wider"
+              >
+                Limite (R$)
+              </label>
+              <input
+                id="card-limit"
+                type="text"
+                inputMode="decimal"
+                value={limitText}
+                onChange={(e) => setLimitText(e.target.value)}
+                placeholder="5.000,00"
+                className="w-full px-3 py-2 rounded-xl bg-surface-muted border border-border text-text-primary text-xs focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="card-closing"
+                className="block text-[11px] font-medium text-text-secondary mb-1 uppercase tracking-wider"
+              >
+                Fecha dia
+              </label>
+              <input
+                id="card-closing"
+                type="number"
+                min={1}
+                max={28}
+                value={closingDay}
+                onChange={(e) => setClosingDay(e.target.value)}
+                placeholder="Ex: 5"
+                className="w-full px-3 py-2 rounded-xl bg-surface-muted border border-border text-text-primary text-xs focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="card-due"
+                className="block text-[11px] font-medium text-text-secondary mb-1 uppercase tracking-wider"
+              >
+                Vence dia
+              </label>
+              <input
+                id="card-due"
+                type="number"
+                min={1}
+                max={28}
+                value={dueDay}
+                onChange={(e) => setDueDay(e.target.value)}
+                placeholder="Ex: 12"
+                className="w-full px-3 py-2 rounded-xl bg-surface-muted border border-border text-text-primary text-xs focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="card-bank-link"
+              className="block text-xs font-medium text-text-secondary mb-1.5 uppercase tracking-wider"
+            >
+              Conta bancária vinculada (opcional)
+            </label>
+            <select
+              id="card-bank-link"
+              value={selectedBankId}
+              onChange={(e) => setSelectedBankId(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-surface-muted border border-border text-text-primary text-xs focus:outline-none focus:ring-2 focus:ring-accent/20 focus:border-accent"
+            >
+              <option value="">Sem conta vinculada (cartão independente)</option>
+              <option value="__create__">+ Criar também conta bancária com o mesmo nome/cor</option>
+              {banks.map((b) => (
+                <option key={b.id} value={b.id}>
+                  Conta: {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="flex gap-3 pt-1">
             <button
               type="button"
@@ -164,30 +293,23 @@ export function CardManagerModal({ isOpen, onClose }: CardManagerModalProps) {
           </div>
           </div>
 
-          {/* Coluna direita: preview ao vivo */}
-          <div className="flex flex-col items-center md:w-56 md:pt-2">
-            <div
-              className="relative w-52 h-32 rounded-2xl shadow-xl flex flex-col justify-between p-4 transition-all duration-300"
-              style={{
-                background: `linear-gradient(135deg, ${color}, ${color}66)`,
-                border: `1px solid ${color}66`,
-              }}
-            >
-              <div className="flex items-start justify-between">
-                <div className="w-8 h-6 rounded-[3px] bg-white/40" aria-hidden="true" />
-                <CreditCard size={18} className="text-white/60" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="text-[9px] uppercase tracking-[0.15em] text-white/50 mb-0.5">
-                  Crédito
-                </p>
-                <span className="text-white text-sm font-semibold truncate block">
-                  {name.trim() || 'Nome do Cartão'}
-                </span>
-              </div>
+          {/* Coluna direita: preview ao vivo com a arte real do cartão (clicável para ver o verso) */}
+          <div className="flex flex-col items-center md:w-60 md:pt-2">
+            <div className="w-56">
+              <CardArt
+                flippable
+                card={{
+                  id: editingCard?.id ?? 'preview',
+                  name: name.trim() || 'Nome do Cartão',
+                  color,
+                  limitCents: Math.round((parseFloat(limitText.replace(/\./g, '').replace(',', '.')) || 0) * 100) || undefined,
+                  closingDay: Number(closingDay) || undefined,
+                  dueDay: Number(dueDay) || undefined,
+                }}
+              />
             </div>
             <p className="mt-3 text-center text-xs text-text-tertiary">
-              Pré-visualização — o cartão aparece assim na hora de lançar uma despesa
+              Pré-visualização — clique no cartão para girar e conferir o verso
             </p>
           </div>
         </form>
@@ -231,26 +353,36 @@ export function CardManagerModal({ isOpen, onClose }: CardManagerModalProps) {
                   key={card.id}
                   className="group flex items-center gap-3.5 p-3 rounded-xl border border-border hover:bg-surface-muted transition-all duration-200"
                 >
-                  <div
-                    className="w-14 h-9 rounded-lg shadow-sm flex-shrink-0 flex items-center px-2 transition-all duration-300"
-                    style={{
-                      background: `linear-gradient(135deg, ${card.color}, ${card.color}/0.1)`,
-                      border: `1px solid ${card.color}/40`,
-                      backdropFilter: 'blur(10px)',
-                    }}
-                    aria-hidden="true"
-                  >
-                    <div className="w-5 h-3.5 rounded-[2px] bg-white/40" />
+                  <div className="w-16 shrink-0" aria-hidden="true">
+                    <CardArt card={card} variant="mini" />
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-text-primary truncate">{card.name}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-semibold text-text-primary truncate">{card.name}</p>
+                      {(() => {
+                        const resolvedId = resolveCardBankId(card, banks)
+                        const linkedBank = resolvedId ? banks.find((b) => b.id === resolvedId) : undefined
+                        if (!linkedBank) return null
+                        return (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-surface-muted border border-border px-2 py-0.5 text-[10px] font-medium text-text-secondary shrink-0">
+                            <span
+                              className="w-1.5 h-1.5 rounded-full"
+                              style={{ backgroundColor: linkedBank.color }}
+                            />
+                            {linkedBank.name}
+                          </span>
+                        )
+                      })()}
+                    </div>
                     <p className="text-xs text-text-tertiary tabular-nums">
                       {count} {count === 1 ? 'lançamento' : 'lançamentos'}
+                      {card.limitCents ? ` · Limite ${formatBRL(card.limitCents)}` : ''}
+                      {card.dueDay ? ` · Vence dia ${card.dueDay}` : ''}
                     </p>
                   </div>
 
-                  <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
+                  <div className="flex gap-0.5 opacity-75 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
                     <button
                       onClick={() => startEdit(card)}
                       className="p-2 rounded-lg text-text-tertiary hover:text-accent hover:bg-accent/10 transition-all"
